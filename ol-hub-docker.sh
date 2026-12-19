@@ -3,7 +3,7 @@
 # ./ol-hub-docker.sh help  lists every command (see show_help below).
 #
 # Install order: postgres -> keycloak (realm ol-hub) -> ol-hub-migrate -> ol-hub -> tenant row + admin user ->
-#                optional apps -> ol-hub again with every app that answers switched on -> master licence.
+#                optional apps -> ol-hub again with every app that answers switched on -> licences.
 [ -n "${BASH_VERSION:-}" ] || exec bash "$0" "$@"
 # Git Bash on Windows: run without its "pseudo console". With it, every Windows program the installer starts
 # (docker.exe, curl.exe) may redraw lines on the screen and leave terminal replies in the keyboard input, so
@@ -48,6 +48,7 @@ ${C_BOLD}Install${C_RESET}
   add APP...          Add apps, e.g.:  add ol-spec ol-coreiq
   remove APP...       Remove apps (data kept). With --purge their data is deleted too.
   activate-license F  Add or replace the master licence, e.g.:  activate-license master-license.jwt
+                      With no file: the licences from install.conf (also EDGE_LICENSE_FILE).
 
 ${C_BOLD}Every day${C_RESET}
   status              Is everything running and answering? Licence, addresses.
@@ -172,17 +173,23 @@ show_plan() {
   info "Keycloak:            $PUBLIC_KEYCLOAK_URL/auth"
   info "Database:            $([ "$BUNDLED_DB" = true ] && echo 'PostgreSQL 17 in Docker' || echo "external $DB_HOST:$DB_PORT/$DB_NAME")"
   info "Certificate:         $TLS_MODE"
-  info "Licence:             $(basename "$MASTER_LICENSE_FILE")"
-  read_license
+  if [ "$EDGE_LICENSE_ONLY" = true ]; then
+    info "Licence:             OL Edge licence alone (EDGE_LICENSE_ONLY=true)${EDGE_LICENSE_FILE:+, from $(basename "$EDGE_LICENSE_FILE")}"
+    [ -z "$MASTER_LICENSE_FILE" ] || { info "Master licence:      $(basename "$MASTER_LICENSE_FILE")"; read_license; }
+  else
+    info "Licence:             $(basename "$MASTER_LICENSE_FILE")"
+    read_license
+  fi
   echo
   app_checklist "$SELECTED_APPS"
 }
 
-# Files the compose project needs (.env, generated/hub-apps.env) from the settings
+# Files the compose project needs (.env, generated/) from the settings
 prepare() {
   spin "generating passwords and keys (first time only)" ensure_secrets || exit 1
   load_kv_file "$SECRETS_FILE"
   write_env
+  write_licence_env
   [ -f "$HUB_APPS_FILE" ] || write_hub_switches ""
 }
 
@@ -280,7 +287,7 @@ do_install() {
   preflight
   load_config
   first_run_questions
-  require_license     # no licence, no install
+  [ "$EDGE_LICENSE_ONLY" = true ] || require_license     # no licence, no install
   finalize_config
   show_plan
   check_memory "$SELECTED_APPS"
@@ -380,6 +387,17 @@ open_url() {
 # ---- add / remove ---------------------------------------------------------------------------------------
 require_installed() {
   [ -n "$(cid ol-hub)" ] && [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
+  ensure_licence_env
+}
+
+# add / remove re-render the Hub but not OL-Integration, so they keep the licence mode the install runs
+pin_license_mode() {
+  [ -f "$HUB_APPS_FILE" ] || return 0
+  local now; now=$(installed_license_mode)
+  [ "$now" != "$EDGE_LICENSE_ONLY" ] || return 0
+  warn "EDGE_LICENSE_ONLY is $EDGE_LICENSE_ONLY in $(basename "$CONF_FILE") but the install runs with $now: $CMD keeps $now."
+  warn "To switch the Hub and OL-Integration together, run ./ol-hub-docker.sh"
+  EDGE_LICENSE_ONLY=$now
 }
 
 do_add() {
@@ -387,6 +405,7 @@ do_add() {
   preflight
   load_config
   finalize_config
+  pin_license_mode
   require_installed
   resolve_apps "$INSTALLED_APPS $CMD_ARGS"
   local new="" a
@@ -429,6 +448,7 @@ do_remove() {
   preflight
   load_config
   finalize_config
+  pin_license_mode
   require_installed
   local gone="" keep="" a d
   for a in $CMD_ARGS; do
@@ -470,6 +490,7 @@ load_installed() {   # settings of an existing install, without questions
   load_config
   finalize_config
   [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
+  ensure_licence_env
   load_kv_file "$SECRETS_FILE"
   load_kv_file "$ENV_FILE"
 }
@@ -585,6 +606,7 @@ do_restart() {
 
 do_logs() {
   [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
+  ensure_licence_env
   info "Ctrl+C stops following the logs (the services keep running)"
   dc logs -f --tail 200 $CMD_ARGS
 }
@@ -597,7 +619,7 @@ do_activate_license() {
     local f; f=$(abs_path "$CMD_ARGS" || true)
     check_license "$f" || die "$LIC_ERR"
     keep_license_file "$f"
-  else
+  elif [ "$EDGE_LICENSE_ONLY" != true ]; then
     require_license
   fi
   load_kv_file "$SECRETS_FILE"; load_kv_file "$ENV_FILE"

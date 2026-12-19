@@ -26,7 +26,8 @@ Contents: [Before you start](#before-you-start) · [Install](#install) · [Sign 
 You need:
 
 1. **The master licence from OpenLegacy** — a file ending in `.jwt` (for example `master-license.jwt`).
-   **The installation does not start without it.**
+   **The installation does not start without it**, unless the tenant runs on its OL Edge licence alone
+   (see [OL Edge licence alone](#ol-edge-licence-alone)).
 2. **Docker**
    - Windows or macOS: install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and start it.
      In Docker Desktop, open *Settings → Resources* and give it at least **8 GB of memory** (16 GB if you install
@@ -357,6 +358,8 @@ The installer creates `install.conf` on the first run (template: `install.conf.e
 | `APPS_DOMAIN` | `localhost` | the domain of all addresses ([Choosing the address](#choosing-the-address)) |
 | `APPS` | asked | the apps, by their script names, space separated. Apps already installed stay installed (use `remove`). |
 | `MASTER_LICENSE_FILE` | asked | the master licence (required). The installer keeps a copy in this folder as `master-license.jwt`. |
+| `EDGE_LICENSE_ONLY` | `false` | `true` lets a tenant run on its stored OL Edge licence with no master licence: see [OL Edge licence alone](#ol-edge-licence-alone) |
+| `EDGE_LICENSE_FILE` | none | a file holding the tenant's offline OL Edge licence (`OL1.…`), stored through the Hub |
 | `TENANT_ORGANIZATION` | `OpenLegacy` | your organization (tenant name; also in the admin's sign-in token) |
 | `TENANT_CONTACT` | `ol-hub` | contact person stored on the tenant |
 | `HUB_ADMIN_EMAIL` | `admin@openlegacy.com` | e-mail of the admin user `ol-hub` (set when the user is created) |
@@ -421,6 +424,43 @@ installed. After the install, plain `docker compose` commands work in this folde
 - Optional apps are compose profiles (`COMPOSE_PROFILES` in `.env`).
 - The installer needs only Docker, bash (3.2 or later, so the bash that ships with macOS works) and curl. It
   generates the secrets and talks to the database and Keycloak inside the containers.
+
+### OL Edge licence alone
+
+`EDGE_LICENSE_ONLY=true` serves a tenant that has a stored OL Edge licence and no master licence. The installer then
+sets `OL_HUB_LICENSE_LIMITS_ENABLED=true` on the Hub (`generated/hub-apps.env`), and on OL Integration the same plus
+`OL_BACKOFFICE_INTERNAL_URL=http://ol-hub:9098` (`generated/ol-integration-licence.env`). Both already share
+`OL_INTERNAL_SERVICE_SECRET`. The Hub must be newer than 4.0.5 (`IMAGE_HUB`): 4.0.5 has neither the switch nor the
+route that stores the licence.
+
+```sh
+cp /path/to/edge-licence.txt edge-license.txt && chmod 600 edge-license.txt   # git-ignored
+```
+
+```sh
+MASTER_LICENSE_FILE=
+EDGE_LICENSE_ONLY=true
+EDGE_LICENSE_FILE=./edge-license.txt
+```
+
+`./ol-hub-docker.sh` (or `./ol-hub-docker.sh create-tenant` on an existing install) stores the licence as `ol-hub`
+with `PUT /backoffice/api/v1/tenants/<id>/edge-license {"license":"OL1…"}`. The Hub accepts only an unexpired
+offline `OL1` licence. A re-run skips a licence the tenant already holds, and a new file replaces the stored one.
+The licence is never printed.
+
+To turn the switch on or off for an existing install, re-run `./ol-hub-docker.sh`. `add` and `remove` keep the mode
+the install runs and warn when `install.conf` says otherwise: the Hub and OL Integration must agree.
+
+What breaks without each half:
+
+| Missing | Effect |
+|---|---|
+| the Hub switch | calls with an API key are refused: 403 `LICENSE_INVALID` |
+| the OL Integration switch | pulling a project fails: 404 and `MissingLicenseException` |
+| `OL_BACKOFFICE_INTERNAL_URL` or the shared secret | OL Integration logs the error once; its licence routes answer 404 |
+
+The OL Integration UI in the images this installer pins still opens its blocking "Please Activate Your License"
+modal for such a tenant; the fix ships with `@ol/kit` 0.8.13, in OL Integration images built after it.
 
 ## Data, secrets and backups
 
