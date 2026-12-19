@@ -176,10 +176,15 @@ show_plan() {
   if [ "$EDGE_LICENSE_ONLY" = true ]; then
     info "Licence:             OL Edge licence alone (EDGE_LICENSE_ONLY=true)${EDGE_LICENSE_FILE:+, from $(basename "$EDGE_LICENSE_FILE")}"
     [ -z "$MASTER_LICENSE_FILE" ] || { info "Master licence:      $(basename "$MASTER_LICENSE_FILE")"; read_license; }
+    [ -n "$EDGE_LICENSE_FILE" ] || warn "No EDGE_LICENSE_FILE: the tenant runs on no licence until one is stored (./ol-hub-docker.sh create-tenant)"
+    if hub_image_predates_edge_license; then
+      warn "IMAGE_HUB ${IMAGE_HUB##*:} is 4.0.5 or older: it has neither the OL Edge licence switch nor the route that stores the licence"
+    fi
   else
     info "Licence:             $(basename "$MASTER_LICENSE_FILE")"
     read_license
   fi
+  [ -z "$EDGE_LICENSE_FILE" ] || read_edge_license
   echo
   app_checklist "$SELECTED_APPS"
 }
@@ -564,6 +569,9 @@ do_status() {
   if [ "$BUNDLED_DB" != true ] || [ "$(health_status postgres)" = healthy ]; then
     local row; row=$(tenant_license)
     if [ -z "$row" ]; then printf '  no tenant yet (./ol-hub-docker.sh activate-license <file>)\n'
+    elif [ "$(installed_license_mode)" = true ]; then
+      printf '  tenant %s: OL Edge licence alone, OL Edge licence stored: %s\n' "$(tenant_id_target)" "$(tenant_edge_license_set)"
+      [ "${row%%|*}" = none ] || printf '  master licence %s, expires %s\n' "${row%%|*}" "${row#*|}"
     elif [ "${row%%|*}" = none ]; then printf '  tenant %s: %sno licence%s (./ol-hub-docker.sh activate-license <file>)\n' "$(tenant_id_target)" "$C_YELLOW" "$C_RESET"
     else printf '  tenant %s: licence %s, expires %s\n' "$(tenant_id_target)" "${row%%|*}" "${row#*|}"; fi
   else
@@ -622,6 +630,10 @@ do_activate_license() {
   elif [ "$EDGE_LICENSE_ONLY" != true ]; then
     require_license
   fi
+  if [ "$(installed_license_mode)" != "$EDGE_LICENSE_ONLY" ]; then
+    warn "EDGE_LICENSE_ONLY is $EDGE_LICENSE_ONLY in $(basename "$CONF_FILE") but the install runs with $(installed_license_mode): run ./ol-hub-docker.sh to switch the Hub and OL-Integration"
+  fi
+  [ -z "$EDGE_LICENSE_FILE" ] || read_edge_license
   load_kv_file "$SECRETS_FILE"; load_kv_file "$ENV_FILE"
   wait_answer ol-hub 60 || die "the Hub is not running - ./ol-hub-docker.sh start"
   spin "writing the tenant" seed_tenant || exit 1

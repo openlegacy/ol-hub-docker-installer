@@ -418,8 +418,9 @@ EOF
   ask APPS_DOMAIN "     Domain" "${APPS_DOMAIN:-localhost}"
 
   if [ "$EDGE_LICENSE_ONLY" = true ]; then
-    q_heading "2. Licence"
+    q_heading "2. OL Edge licence"
     echo "     EDGE_LICENSE_ONLY=true: no master licence; the tenant runs on its OL Edge licence."
+    ask_edge_license
   else
     q_heading "2. Master licence (required)"
     ask_license

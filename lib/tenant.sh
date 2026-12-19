@@ -6,7 +6,7 @@
 #    4a6bfc5d... whose admin (Keycloak user ol-hub, 9a780e8b...) OL-Integration seeds in data_<tenant> at boot,
 #    so the row must exist before OL-Integration first starts.
 #
-# 2. activate_license - the master licence (required). It is activated through the Hub, not by SQL:
+# 2. activate_license - the master licence (required unless EDGE_LICENSE_ONLY=true). It is activated through the Hub, not by SQL:
 #    PUT /backoffice/api/v1/tenants/<id>/license {"license": "<JWT>"} as the admin ol-hub (the shell's licence
 #    screen calls the same route). The Hub verifies the signature, refuses expired or non-MASTER licences and
 #    stores it. Runs after the apps are up, when the admin role resolves.
@@ -227,21 +227,60 @@ activate_master_license() {
   ok "licence $LIC_ID activated (expires ${row#*|})"
 }
 
-read_edge_license() {   # -> EDGE_LIC
-  [ -f "$EDGE_LICENSE_FILE" ] || die "EDGE_LICENSE_FILE '$EDGE_LICENSE_FILE' not found"
-  EDGE_LIC=$(tr -d ' \r\n\t' < "$EDGE_LICENSE_FILE")
+check_edge_license() {   # check_edge_license <file>: 0 = usable (EDGE_LIC set); 1 = not (LIC_ERR says why)
+  LIC_ERR=""
+  [ -f "$1" ] || { LIC_ERR="File not found: $1"; return 1; }
+  EDGE_LIC=$(tr -d ' \r\n\t' < "$1")
   printf '%s' "$EDGE_LIC" | grep -Eq '^OL1\.[A-Za-z0-9._-]+$' \
-    || die "$EDGE_LICENSE_FILE is not an offline OL Edge licence (OL1.<...>), the only kind the Hub stores"
+    || { LIC_ERR="$1 is not an offline OL Edge licence (OL1.<...>), the only kind the Hub stores"; return 1; }
 }
 
-# same, differs, or unknown when the tenant row cannot be read. The licence goes to psql on stdin only.
+read_edge_license() { check_edge_license "$EDGE_LICENSE_FILE" || die "EDGE_LICENSE_FILE: $LIC_ERR"; }
+
+# First run with EDGE_LICENSE_ONLY=true: the OL Edge licence file (empty: none yet, stored later)
+ask_edge_license() {
+  local def="" f
+  if [ -n "$EDGE_LICENSE_FILE" ]; then def=$EDGE_LICENSE_FILE; elif [ -f "$ROOT/edge-license.txt" ]; then def=./edge-license.txt; fi
+  echo "     The file with the tenant's OL Edge licence (OL1.<...>). Empty: none yet."
+  echo
+  while :; do
+    ask f "     OL Edge licence file" "$def"
+    f=$(printf '%s' "$f" | sed "s/^[\"']//; s/[\"']\$//")
+    if [ -z "$f" ]; then
+      warn "No OL Edge licence: the tenant runs on none until you set EDGE_LICENSE_FILE and run ./ol-hub-docker.sh create-tenant"
+      EDGE_LICENSE_FILE=""; return 0
+    fi
+    if [ "$f" = ./edge-license.txt ]; then f="$ROOT/edge-license.txt"; else f=$(abs_path "$f" || true); fi
+    if check_edge_license "$f"; then EDGE_LICENSE_FILE=$f; return 0; fi
+    echo "     $LIC_ERR"
+    interactive || die "EDGE_LICENSE_FILE: $LIC_ERR"
+  done
+}
+
+# same, differs, or unknown when the row cannot be read. Compared here: the licence never goes into SQL.
 edge_license_state() {   # edge_license_state <tenant>
   local r
-  r=$(psql_stdin 2>/dev/null <<SQL | sed -n 1p || true
-SELECT coalesce((edge_license = '$EDGE_LIC')::text, 'false') FROM operational.tenant WHERE id = '$1';
-SQL
-)
-  case $r in true) echo same ;; false) echo differs ;; *) echo unknown ;; esac
+  r=$(psql_c "SELECT 'v:' || coalesce(edge_license, '') FROM operational.tenant WHERE id = '$1';" 2>/dev/null | sed -n 1p) || r=""
+  case $r in
+    v:*) if [ "${r#v:}" = "$EDGE_LIC" ]; then echo same; else echo differs; fi ;;
+    *) echo unknown ;;
+  esac
+}
+
+# Is an OL Edge licence stored? yes, no, or unknown (e.g. a Hub without the column). Never reads the value.
+tenant_edge_license_set() {
+  local r
+  r=$(psql_c "SELECT (edge_license IS NOT NULL)::text FROM operational.tenant WHERE id = '$(tenant_id_target)';" 2>/dev/null | sed -n 1p) || r=""
+  case $r in true) echo yes ;; false) echo no ;; *) echo unknown ;; esac
+}
+
+# IMAGE_HUB's tag is 4.0.5 or older (no switch, no edge-license route). A digest or other tag: no.
+hub_image_predates_edge_license() {
+  local v IFS=.
+  v=$(printf '%s' "${IMAGE_HUB##*:}" | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+  [ -n "$v" ] || return 1
+  set -- $v
+  [ "$1" -lt 4 ] || { [ "$1" -eq 4 ] && [ "$2" -eq 0 ] && [ "$3" -le 5 ]; }
 }
 
 # 3. The tenant's OL Edge licence through the Hub (idempotent)
@@ -265,8 +304,9 @@ store_edge_license() {
   if [ "${HUB_PUT_CODE#2}" = "$HUB_PUT_CODE" ]; then
     msg=$(hub_put_error "$tmp")
     rm -rf "$tmp"
-    [ "$HUB_PUT_CODE" != 404 ] || die "storing the OL Edge licence failed: HTTP 404 - the Hub image has no edge-license route (it needs a Hub newer than 4.0.5: IMAGE_HUB)${msg:+ - $msg}"
-    die "storing the OL Edge licence failed: HTTP $HUB_PUT_CODE${msg:+ - $msg}"
+    local stopped=""; [ "$CMD" != install ] || stopped=" The apps were not started."
+    [ "$HUB_PUT_CODE" != 404 ] || die "storing the OL Edge licence failed: HTTP 404 - the Hub image has no edge-license route (it needs a Hub newer than 4.0.5: IMAGE_HUB)${msg:+ - $msg}.$stopped"
+    die "storing the OL Edge licence failed: HTTP $HUB_PUT_CODE${msg:+ - $msg}.$stopped"
   fi
   rm -rf "$tmp"
   case $(edge_license_state "$tid") in
