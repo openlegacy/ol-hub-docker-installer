@@ -184,6 +184,8 @@ write_env() {
     echo "# who answers RBAC with OL-Integration attached (integration_rbac), and its app key when the Hub does"
     kv INTEGRATION_RBAC "$(integration_rbac)"
     if [ "$(integration_rbac)" = hub ]; then kv INTEGRATION_RBAC_APP_KEY "$(secret OL_INTEGRATION_RBAC_APP_KEY)"; else kv INTEGRATION_RBAC_APP_KEY ""; fi
+    # where apps read tenant roles (OL_TENANT_ROLES_BASE_URL): auth-service when the Hub answers RBAC, else OL-Integration
+    if [ "$(integration_rbac)" = hub ]; then kv TENANT_ROLES_PATH auth-service; else kv TENANT_ROLES_PATH backend; fi
     echo "# secrets (from secrets.env)"
     while read -r k _; do
       if [ -n "$k" ] && [ "$k" != OL_DB_PASSWORD ]; then kv "$k" "$(secret "$k")"; fi

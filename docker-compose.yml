@@ -408,11 +408,12 @@ services:
       OL_HUB_AUTH_SERVICE_URL: ${PUBLIC_HUB_URL}/auth-service
       OL_HUB_BACKOFFICE_URL: ${PUBLIC_HUB_URL}/backoffice
       OL_HUB_RUNTIME_SERVICE_URL: ${PUBLIC_HUB_URL}/runtime
-      # Tenant-role lookups (who is admin) go to auth-service over the Docker network, like the other apps.
+      # Tenant-role lookups (who is admin) go over the Docker network: to auth-service when the Hub answers RBAC
+      # (Hub 4.0.4 and later), else to OL-Integration (TENANT_ROLES_PATH, written by the installer from INTEGRATION_RBAC).
       # From 1.12 OL Next otherwise derives them from OL_HUB_AUTH_SERVICE_URL above, the public address,
       # which a container cannot use: its certificate is not trusted inside the container, and with
       # APPS_DOMAIN=localhost the name is not reachable. Every lookup would fail and every admin action be refused.
-      OL_TENANT_ROLES_BASE_URL: http://ol-hub:8080/auth-service
+      OL_TENANT_ROLES_BASE_URL: http://ol-hub:8080/${TENANT_ROLES_PATH:-auth-service}
       OL_DB_URL: jdbc:postgresql://${OL_DB_HOST}:${OL_DB_PORT}/${OL_DB_NAME}
       OL_NEXT_MIGRATE_ON_START: "true"
       OL_DATA_DIR: /data/ol-next
