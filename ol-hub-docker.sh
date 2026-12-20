@@ -182,6 +182,8 @@ show_plan() {
 prepare() {
   spin "generating passwords and keys (first time only)" ensure_secrets || exit 1
   load_kv_file "$SECRETS_FILE"
+  integration_rbac >/dev/null   # an unknown INTEGRATION_RBAC stops here, not inside write_env
+  if in_list ol-integration ${SELECTED_APPS:-} ${INSTALLED_APPS:-}; then report_integration_rbac; fi
   write_env
   [ -f "$HUB_APPS_FILE" ] || write_hub_switches ""
 }

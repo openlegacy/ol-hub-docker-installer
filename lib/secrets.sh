@@ -20,6 +20,7 @@ OL_HUB_PK_API_KEY_SIGN @pksign
 OL_INTERNAL_SERVICE_SECRET @hex:32
 KEYCLOAK_MANAGEMENT_CLIENT_SECRET @alnum:32
 HUB_ADMIN_PASSWORD @alnum:20
+OL_INTEGRATION_RBAC_APP_KEY oli-@hex:24
 OL_CODE_ADMIN admin
 OL_CODE_PASSWORD @alnum:24
 OL_CODE_CREDENTIAL_ENCRYPTION_KEY @hex:32
@@ -63,7 +64,7 @@ gen_pk_sign() {
 }
 
 ensure_secrets() {
-  local added=0 key spec val
+  local added=0 key spec val prefix
   if [ ! -f "$SECRETS_FILE" ]; then
     cat > "$SECRETS_FILE" <<'EOF'
 # OpenLegacy Hub - secrets. Generated once by ol-hub-docker.sh; values are only ever added, never changed.
@@ -75,6 +76,8 @@ EOF
   while read -r key spec; do
     [ -n "$key" ] || continue
     grep -q "^$key=" "$SECRETS_FILE" && continue
+    prefix=""
+    case $spec in ?*@*) prefix=${spec%%@*}; spec=@${spec#*@} ;; esac   # a literal prefix: oli-@hex:24
     case $spec in
       @alnum:*) val=$(gen_alnum "${spec#@alnum:}") ;;
       @hex:*)   val=$(gen_hex "${spec#@hex:}") ;;
@@ -83,6 +86,7 @@ EOF
       *)        val=$spec ;;
     esac
     [ -n "$val" ] || die "could not generate $key"
+    val=$prefix$val
     printf "%s='%s'\n" "$key" "$val" >> "$SECRETS_FILE"
     added=$((added + 1))
   done <<EOF
@@ -93,6 +97,47 @@ EOF
 }
 
 secret() { tr -d '\r' < "$SECRETS_FILE" 2>/dev/null | sed -n "s/^$1='\(.*\)'\$/\1/p"; }
+
+# Who answers RBAC while OL-Integration is attached (install.conf INTEGRATION_RBAC). The Hub decides, by version:
+#   legacy - Hub 4.0.3 and earlier: OL-Integration's data_<tenant> schemas are the authority; the Hub refuses to start
+#            attached with anything but OL_RBAC_READ_SOURCE / OL_RBAC_WRITE_SOURCE = legacy.
+#   hub    - Hub 4.0.4 and later (HUB-38, HUB-138): the Hub is the authority. It refuses to start attached unless both
+#            sources are hub, OL_GROUP_EVENTS_ENABLED=true and OL_RBAC_APP_KEYS binds ol-integration to the key
+#            OL-Integration sends as OL_RBAC_APP_KEY (OL_INTEGRATION_RBAC_APP_KEY in secrets.env). OL-Integration 4.0.5
+#            and later refuse to start without that key.
+# auto reads the version from the IMAGE_HUB tag; a tag without x.y.z is taken as a current Hub (hub).
+image_version() {   # image_version <image> -> "4 0 4", or nothing
+  local tag=${1##*/}
+  case $tag in *:*) tag=${tag#*:} ;; *) return 0 ;; esac
+  printf '%s\n' "$tag" | sed -n 's/^[^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2 \3/p'
+}
+rbac_of_version() {   # rbac_of_version "4 0 4" -> hub | legacy (empty -> hub)
+  [ -n "$1" ] || { echo hub; return; }
+  set -- $1
+  if [ "$1" -gt 4 ] || { [ "$1" -eq 4 ] && { [ "$2" -gt 0 ] || [ "$3" -ge 4 ]; }; }; then echo hub; else echo legacy; fi
+}
+integration_rbac() {
+  case $(printf '%s' "${INTEGRATION_RBAC:-auto}" | tr 'A-Z' 'a-z') in
+    legacy) echo legacy ;;
+    hub) echo hub ;;
+    auto|"") rbac_of_version "$(image_version "$IMAGE_HUB")" ;;
+    *) die "INTEGRATION_RBAC=$INTEGRATION_RBAC in install.conf: use auto, legacy (Hub 4.0.3 and earlier) or hub (Hub 4.0.4 and later)" ;;
+  esac
+}
+# One line for the output, and a warning when OL-Integration's image is from the other side of Hub 4.0.4.
+report_integration_rbac() {
+  local rbac oli how
+  rbac=$(integration_rbac)
+  case $(printf '%s' "${INTEGRATION_RBAC:-auto}" | tr 'A-Z' 'a-z') in
+    auto|"") how="from IMAGE_HUB ${IMAGE_HUB##*/}" ;;
+    *) how="INTEGRATION_RBAC in install.conf" ;;
+  esac
+  info "OL-Integration RBAC: $rbac ($how)"
+  oli=$(image_version "$IMAGE_OL_INTEGRATION")
+  if [ -n "$oli" ] && [ "$(rbac_of_version "$oli")" != "$rbac" ]; then
+    warn "IMAGE_OL_INTEGRATION ${IMAGE_OL_INTEGRATION##*/} expects RBAC $(rbac_of_version "$oli"), but the Hub uses $rbac: use a Hub and an OL-Integration of the same release (both 4.0.3 or earlier, or both 4.0.4 or later)"
+  fi
+}
 
 # The compose profiles for the selected apps (+ the bundled database)
 compose_profiles() {
@@ -136,6 +181,9 @@ write_env() {
       eval "[ -n \"\${$k:-}\" ]" || die "$k is not set (images.conf)"
       eval "kv $k \"\${$k}\""
     done
+    echo "# who answers RBAC with OL-Integration attached (integration_rbac), and its app key when the Hub does"
+    kv INTEGRATION_RBAC "$(integration_rbac)"
+    if [ "$(integration_rbac)" = hub ]; then kv INTEGRATION_RBAC_APP_KEY "$(secret OL_INTEGRATION_RBAC_APP_KEY)"; else kv INTEGRATION_RBAC_APP_KEY ""; fi
     echo "# secrets (from secrets.env)"
     while read -r k _; do
       if [ -n "$k" ] && [ "$k" != OL_DB_PASSWORD ]; then kv "$k" "$(secret "$k")"; fi
@@ -164,9 +212,16 @@ write_hub_switches() {   # write_hub_switches "app app ..."
         -e "s|\${PUBLIC_KEYCLOAK_URL}|$PUBLIC_KEYCLOAK_URL|g" \
         -e "s|\${PUBLIC_OL_CODE_URL}|$PUBLIC_OL_CODE_URL|g" \
         -e "s|\${PUBLIC_OL_TERMINAL_URL}|$PUBLIC_OL_TERMINAL_URL|g" \
-        -e "s|\${PUBLIC_OL_DATAIQ_BATCH_URL}|$PUBLIC_OL_DATAIQ_BATCH_URL|g"
+        -e "s|\${PUBLIC_OL_DATAIQ_BATCH_URL}|$PUBLIC_OL_DATAIQ_BATCH_URL|g" \
+        -e "s|\${INTEGRATION_RBAC}|$(integration_rbac)|g"
     done
+    # Hub 4.0.4 and later (integration_rbac = hub) refuse to start attached without these two
+    if in_list ol-integration $1 && [ "$(integration_rbac)" = hub ]; then
+      echo "OL_GROUP_EVENTS_ENABLED=true"
+      echo "OL_RBAC_APP_KEYS=ol-integration=$(secret OL_INTEGRATION_RBAC_APP_KEY)"
+    fi
   } > "$tmp"
+  chmod 600 "$tmp" 2>/dev/null || true
   mv "$tmp" "$HUB_APPS_FILE"
 }
 

@@ -241,8 +241,11 @@ services:
       OL_NOTIFICATIONS_INTERNAL_PORT: "9097"
       OL_BACKEND_INTERNAL_PORT: "9095"
       OL_INTERNAL_SERVICE_SECRET_ENFORCED: "true"
-      OL_RBAC_READ_SOURCE: legacy
-      OL_RBAC_WRITE_SOURCE: legacy
+      # legacy with Hub 4.0.3 and earlier, hub with 4.0.4 and later (INTEGRATION_RBAC in install.conf, see README)
+      OL_RBAC_READ_SOURCE: ${INTEGRATION_RBAC:-legacy}
+      OL_RBAC_WRITE_SOURCE: ${INTEGRATION_RBAC:-legacy}
+      # empty with legacy; with hub, the key the Hub's OL_RBAC_APP_KEYS binds to ol-integration
+      OL_RBAC_APP_KEY: ${INTEGRATION_RBAC_APP_KEY:-}
       OL_TOKEN_REVOCATION_ENABLED: "false"
       OL_PREMIUM_CLASSIFICATION_MODE: ENFORCE
       OL_SCREEN_PORT: "1512"
