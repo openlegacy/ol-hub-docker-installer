@@ -27,6 +27,11 @@ APPS=""
 # REQUIRED: the master licence from OpenLegacy (the .jwt file). The installer does not start without it,
 # asks for it when it is missing, and keeps a copy in this folder as master-license.jwt.
 MASTER_LICENSE_FILE=
+# true: a tenant runs on its stored OL Edge licence alone, with no master licence. Sets the switch on the Hub and
+# on OL-Integration, with OL-Integration's address for the Hub's backoffice internal port (README: "OL Edge licence alone").
+EDGE_LICENSE_ONLY=false
+# The tenant's offline OL Edge licence (OL1.<...>) in a file; stored through the Hub, like the master licence.
+EDGE_LICENSE_FILE=
 # Organization name of the tenant (also shown in the admin user's token)
 TENANT_ORGANIZATION=OpenLegacy
 # Contact person stored on the tenant (any name or e-mail; default ol-hub)
