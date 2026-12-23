@@ -109,5 +109,5 @@ hub_client_admin_api_scope() {   # $1 = hub-client id
   printf '%s' "$sid" | grep -Eqx '[0-9a-fA-F-]{36}' || die "unexpected client scope id for kc-admin-api"
   kc_exec "\$K update clients/$1/default-client-scopes/$sid -r ol-hub" >/dev/null \
     || die "could not give hub-client the kc-admin-api scope, without which every Keycloak admin call the Hub makes answers 401"
-  ok "hub-client: kc-admin-api scope assigned - restart the Hub to use it: ./ol-hub-docker.sh restart ol-hub"
+  ok "hub-client: kc-admin-api scope assigned (the Hub uses it from its next Keycloak token)"
 }
