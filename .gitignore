@@ -7,9 +7,10 @@ generated/
 # certificates and keys
 certs/*
 !certs/README.md
-# master-licence keys
+# licence keys
 *.jwt
 master-license*
+edge-license*
 ol-hub-credentials.enc
 # image archives from ./ol-hub-docker.sh save-images (several GB)
 *.tar

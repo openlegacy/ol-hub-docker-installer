@@ -385,7 +385,8 @@ load_config() {
   : "${OL_DATAIQ_BATCH_HOST:=}" "${EXTRA_REDIRECT_URIS:=}"
   : "${HTTPS_PORT:=443}" "${HTTP_PORT:=80}" "${TLS_MODE:=selfsigned}" "${ACME_EMAIL:=}"
   : "${DB_HOST:=}" "${DB_PORT:=5432}" "${DB_NAME:=postgres}" "${DB_USER:=postgres}" "${DB_PASSWORD:=}"
-  : "${MASTER_LICENSE_FILE:=}" "${TENANT_ORGANIZATION:=OpenLegacy}" "${TENANT_CONTACT:=}" "${TENANT_ID:=}"
+  : "${MASTER_LICENSE_FILE:=}" "${EDGE_LICENSE_ONLY:=false}" "${EDGE_LICENSE_FILE:=}"
+  : "${TENANT_ORGANIZATION:=OpenLegacy}" "${TENANT_CONTACT:=}" "${TENANT_ID:=}"
   : "${HUB_ADMIN_EMAIL=admin@openlegacy.com}"
   : "${PULL_IMAGES:=true}" "${WAIT_TIMEOUT:=900}" "${INTEGRATION_RBAC:=auto}"
   [ -n "${APPS+x}" ] || APPS=__unset__
@@ -416,8 +417,14 @@ first_run_questions() {
 EOF
   ask APPS_DOMAIN "     Domain" "${APPS_DOMAIN:-localhost}"
 
-  q_heading "2. Master licence (required)"
-  ask_license
+  if [ "$EDGE_LICENSE_ONLY" = true ]; then
+    q_heading "2. OL Edge licence"
+    echo "     EDGE_LICENSE_ONLY=true: no master licence; the tenant runs on its OL Edge licence."
+    ask_edge_license
+  else
+    q_heading "2. Master licence (required)"
+    ask_license
+  fi
 
   q_heading "3. Apps"
   echo "     PostgreSQL, Keycloak and the Hub are always installed. Mark the apps"
@@ -435,7 +442,12 @@ EOF
   # install.conf is written only now, when every question is answered: a run stopped half-way leaves no
   # install.conf behind, so the next run asks all the questions again
   set_conf APPS_DOMAIN "$APPS_DOMAIN"
-  set_conf MASTER_LICENSE_FILE ./master-license.jwt
+  if [ "$EDGE_LICENSE_ONLY" = true ]; then
+    set_conf EDGE_LICENSE_ONLY true
+    set_conf EDGE_LICENSE_FILE "$EDGE_LICENSE_FILE"
+  else
+    set_conf MASTER_LICENSE_FILE ./master-license.jwt
+  fi
   set_conf APPS "$APPS"
   set_conf TENANT_ORGANIZATION "$TENANT_ORGANIZATION"
   CONF_EXISTS=true
@@ -495,12 +507,21 @@ finalize_config() {
     printf '%s' "$TENANT_ID" | grep -Eq '^[0-9a-fA-F-]{36}$' || die "TENANT_ID '$TENANT_ID' is not a UUID"
   fi
   CONF_TENANT_ID=$TENANT_ID
-  # the licence file is checked where it is needed (install: require_license; activate-license)
+  # the licence files are checked where they are needed (install: require_license; activate-license)
   if [ -n "$MASTER_LICENSE_FILE" ]; then
     MASTER_LICENSE_FILE=$(native_path "$MASTER_LICENSE_FILE")
     case $MASTER_LICENSE_FILE in
       /*|[A-Za-z]:*) ;;
       *) MASTER_LICENSE_FILE="$(cd "$(dirname "$CONF_FILE")" && pwd)/${MASTER_LICENSE_FILE#./}" ;;
+    esac
+  fi
+  EDGE_LICENSE_ONLY=$(lower "$(trim "$EDGE_LICENSE_ONLY")")
+  case $EDGE_LICENSE_ONLY in true|false) ;; *) die "EDGE_LICENSE_ONLY must be true or false" ;; esac
+  if [ -n "$EDGE_LICENSE_FILE" ]; then
+    EDGE_LICENSE_FILE=$(native_path "$EDGE_LICENSE_FILE")
+    case $EDGE_LICENSE_FILE in
+      /*|[A-Za-z]:*) ;;
+      *) EDGE_LICENSE_FILE="$(cd "$(dirname "$CONF_FILE")" && pwd)/${EDGE_LICENSE_FILE#./}" ;;
     esac
   fi
 

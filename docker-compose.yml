@@ -219,6 +219,9 @@ services:
     image: ${IMAGE_OL_INTEGRATION}
     profiles: [ol-integration, ol-termiq, ol-dataiq, ol-appiq]
     depends_on: *after-hub
+    # EDGE_LICENSE_ONLY's half for OL-Integration (empty when off)
+    env_file:
+      - ./generated/ol-integration-licence.env
     environment:
       <<: *db-env
       LAUNCHER_CLASS: io.ol.hub.enterprise.consumer.ConsumerLauncherKt
