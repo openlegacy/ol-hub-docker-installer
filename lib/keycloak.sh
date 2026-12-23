@@ -6,6 +6,7 @@
 #   - the built-in admin: user "ol-hub" with the fixed id 9a780e8b... (seeded as admin by the Hub and
 #     OL-Integration), linked to the tenant (ol-tenantId, ol-company), password from secrets.env
 #   - its admin role rows in the database
+#   - hub-client's kc-admin-api client scope, which Keycloak 26 demands on every Admin REST API call
 # The realm template (config/keycloak/realm-ol-hub.json) already enables unmanaged user attributes, without
 # which Keycloak drops ol-tenantId / ol-company / ol-fullname.
 
@@ -81,4 +82,32 @@ DO \$\$ BEGIN
   END IF;
 END \$\$;" >/dev/null || die "could not write the admin role of user '$HUB_ADMIN_USER'"
   ok "user '$HUB_ADMIN_USER' is admin of tenant $tid"
+
+  # 4. hub-client's kc-admin-api scope, without which the Hub's Keycloak admin calls answer 401
+  cid_=$(kc_exec '$K get clients -r ol-hub -q clientId=hub-client --fields id --format csv --noquotes' | sed -n 1p || true)
+  [ -n "$cid_" ] || die "client hub-client not found in realm ol-hub (./ol-hub-docker.sh logs keycloak)"
+  hub_client_admin_api_scope "$cid_"
+}
+
+# Keycloak 26 gates the Admin REST API behind this scope, which carries the admin-URL audience the API demands.
+# A client that came from a realm import never has it, and every call the Hub makes then answers 401.
+hub_client_admin_api_scope() {   # $1 = hub-client id
+  local sid have out
+  printf '%s' "$1" | grep -Eqx '[0-9a-fA-F-]{36}' || die "unexpected client id for hub-client"
+  out=$(kc_exec '$K get client-scopes -r ol-hub --fields id,name --format csv --noquotes') \
+    || die "could not list the client scopes of realm ol-hub"
+  sid=$(printf '%s\n' "$out" | sed -n 's/^\([^,]*\),kc-admin-api$/\1/p' | sed -n 1p)
+  if [ -z "$sid" ]; then
+    info "hub-client: this Keycloak has no kc-admin-api scope, so none is needed"
+    return
+  fi
+  have=$(kc_exec "\$K get clients/$1/default-client-scopes -r ol-hub --fields name --format csv --noquotes" || true)
+  if printf '%s\n' "$have" | grep -qx 'kc-admin-api'; then
+    info "hub-client: already carries the kc-admin-api scope"
+    return
+  fi
+  printf '%s' "$sid" | grep -Eqx '[0-9a-fA-F-]{36}' || die "unexpected client scope id for kc-admin-api"
+  kc_exec "\$K update clients/$1/default-client-scopes/$sid -r ol-hub" >/dev/null \
+    || die "could not give hub-client the kc-admin-api scope, without which every Keycloak admin call the Hub makes answers 401"
+  ok "hub-client: kc-admin-api scope assigned - restart the Hub to use it: ./ol-hub-docker.sh restart ol-hub"
 }
