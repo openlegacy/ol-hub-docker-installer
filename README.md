@@ -372,7 +372,7 @@ The installer creates `install.conf` on the first run (template: `install.conf.e
 | `PULL_IMAGES` | `true` | `false`: use images already on the computer (offline installs, see [Upgrading](#upgrading)) |
 | `WAIT_TIMEOUT` | `900` | seconds to wait for each component; raise it on slow computers |
 | `IMAGE_*` | `images.conf` | override one image, e.g. to pin a digest |
-| `INTEGRATION_RBAC` | `auto` | who answers RBAC with OL Integration installed: `legacy` for Hub 4.0.3 and earlier, `hub` for Hub 4.0.4 and later. `auto` reads the version from `IMAGE_HUB`. See [OL Integration and the Hub version](#ol-integration-and-the-hub-version-rbac) |
+| `INTEGRATION_RBAC` | `auto` | who answers RBAC for OL Integration and CoreIQ: `legacy` for Hub 4.0.3 and earlier, `hub` for Hub 4.0.4 and later. `auto` reads the version from `IMAGE_HUB`. See [RBAC and the Hub version](#rbac-and-the-hub-version) |
 
 ## How it works
 
@@ -498,22 +498,30 @@ modal for such a tenant; the fix ships with `@ol/kit` 0.8.13, in OL Integration 
 3. There: `./ol-hub-docker.sh load-images ol-hub-images.tar` — loads the images and sets `PULL_IMAGES=false`.
 4. Run `./ol-hub-docker.sh` as usual.
 
-### OL Integration and the Hub version (RBAC)
+### RBAC and the Hub version
 
-With OL Integration installed, the Hub and OL Integration must agree on who answers RBAC (roles, groups and
-resource grants). Hub 4.0.4 changed this, and a Hub refuses to start with OL Integration attached when the
-settings do not match its version. The installer picks the settings from the `IMAGE_HUB` tag
-(`INTEGRATION_RBAC=auto` in `install.conf`), so a normal install needs no action:
+Who answers RBAC (roles, groups and resource grants) depends on the Hub version: Hub 4.0.4 changed it, and a
+Hub refuses to start with OL Integration attached when the settings do not match its version. The same setting
+also decides whether CoreIQ answers RBAC through the Hub, so it applies to an install that has CoreIQ and no OL
+Integration. The installer picks the settings from the `IMAGE_HUB` tag (`INTEGRATION_RBAC=auto` in
+`install.conf`), so a normal install needs no action:
 
 | Hub version | `INTEGRATION_RBAC` | What the installer sets |
 |---|---|---|
 | **4.0.3 and earlier** | `legacy` | `OL_RBAC_READ_SOURCE=legacy` and `OL_RBAC_WRITE_SOURCE=legacy` on the Hub and OL Integration: OL Integration's `data_<tenant>` schemas are the RBAC authority. |
-| **4.0.4 and later** | `hub` | `OL_RBAC_READ_SOURCE=hub` and `OL_RBAC_WRITE_SOURCE=hub` on the Hub and OL Integration: the Hub is the RBAC authority. The Hub also gets `OL_GROUP_EVENTS_ENABLED=true` and `OL_RBAC_APP_KEYS=ol-integration=<key>`, and OL Integration gets the same key as `OL_RBAC_APP_KEY`. The key is generated once (`OL_INTEGRATION_RBAC_APP_KEY` in `secrets.env`) and kept. OL Integration 4.0.5 and later do not start without it. With CoreIQ installed, the same setting turns on CoreIQ's Hub RBAC and binds `coreiq=<key>` as well, so CoreIQ's resource types reach the Hub; CoreIQ's `/api/admin/*` then needs the `coreiq:admin` role on top of the admin passkey. |
+| **4.0.4 and later** | `hub` | `OL_RBAC_READ_SOURCE=hub` and `OL_RBAC_WRITE_SOURCE=hub` on the Hub and OL Integration: the Hub is the RBAC authority. The Hub also gets `OL_GROUP_EVENTS_ENABLED=true` and `OL_RBAC_APP_KEYS=ol-integration=<key>`, and OL Integration gets the same key as `OL_RBAC_APP_KEY`. The key is generated once (`OL_INTEGRATION_RBAC_APP_KEY` in `secrets.env`) and kept. OL Integration 4.0.5 and later do not start without it. With CoreIQ installed, the same setting turns on CoreIQ's Hub RBAC (`OL_HUB_PLATFORM_FEATURES`) and binds `coreiq=<key>` on the same line, so CoreIQ's resource types reach the Hub. Its key is generated once as `OL_COREIQ_RBAC_APP_KEY` in `secrets.env` and kept. |
 
 - **Use a Hub and OL Integration of the same release** in `images.conf`: both 4.0.3 or earlier, or both 4.0.4 or
   later. The installer prints `OL-Integration RBAC: <legacy|hub>` and warns when the two images do not match.
 - **Set `INTEGRATION_RBAC=legacy` or `hub` only** when the `IMAGE_HUB` tag has no version (for example a digest or
   `latest`: the installer then assumes `hub`), or when OpenLegacy support asks you to.
+- **CoreIQ needs a version it can read.** When the `IMAGE_HUB` tag has no version, CoreIQ stays standalone even
+  though OL Integration gets `hub`, because switching it on against an older Hub would lock its administration.
+  The installer warns and prints `CoreIQ RBAC: legacy`; set `INTEGRATION_RBAC=hub` to switch it on anyway.
+- **CoreIQ administration changes on the first re-run of an existing Hub 4.0.4 or later install.** `/api/admin/*`
+  then needs the `coreiq:admin` role as well as the admin passkey. Roles are granted in the Hub, which is the RBAC
+  authority in this mode. Grant it to whoever administers CoreIQ before you re-run, or they lose access to those
+  endpoints until you do.
 - **Upgrading from Hub 4.0.3 or earlier to 4.0.4 or later with OL Integration:** change both images in
   `images.conf` together and run `./ol-hub-docker.sh`. It switches the settings above, and on its first start OL
   Integration hands its RBAC rows over to the Hub once. Back up the database first ([Data, secrets and

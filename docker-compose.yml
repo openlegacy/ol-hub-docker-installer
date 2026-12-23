@@ -563,14 +563,14 @@ services:
       ADMIN_PASSKEY: ${COREIQ_ADMIN_PASSKEY}
       OL_ADMIN: ${COREIQ_ADMIN}
       OL_PASSWORD: ${COREIQ_PASSWORD}
-      OL_AUTH_SERVICE_INTERNAL_URL: http://ol-hub
-      OL_AUTH_SERVICE_INTERNAL_PORT: "9095"
-      OL_INTERNAL_SERVICE_SECRET: ${OL_INTERNAL_SERVICE_SECRET}
-      # With the Hub answering RBAC (Hub 4.0.4 and later) CoreIQ registers its resource types and enforces
-      # its own grants; empty below, and CoreIQ runs standalone as before.
+      # With the Hub answering RBAC (Hub 4.0.4 and later) CoreIQ registers its resource types and enforces its
+      # own grants; on a Hub before 4.0.4 these are empty and CoreIQ runs standalone as before.
       OL_HUB_PLATFORM_FEATURES: "${COREIQ_HUB_RBAC:-false}"
       OL_TENANT_ROLES_BASE_URL: ${COREIQ_TENANT_ROLES_BASE_URL:-}
       OL_RBAC_APP_KEY: ${COREIQ_RBAC_APP_KEY:-}
+      OL_AUTH_SERVICE_INTERNAL_URL: ${COREIQ_AUTH_INTERNAL_URL:-}
+      OL_AUTH_SERVICE_INTERNAL_PORT: ${COREIQ_AUTH_INTERNAL_PORT:-}
+      OL_INTERNAL_SERVICE_SECRET: ${COREIQ_INTERNAL_SERVICE_SECRET:-}
     mem_limit: 1536m
     networks:
       default:

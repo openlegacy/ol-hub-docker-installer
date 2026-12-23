@@ -126,6 +126,21 @@ integration_rbac() {
     *) die "INTEGRATION_RBAC=$INTEGRATION_RBAC in install.conf: use auto, legacy (Hub 4.0.3 and earlier) or hub (Hub 4.0.4 and later)" ;;
   esac
 }
+# CoreIQ's half of the posture. It needs a Hub version we could actually read: with a digest or a floating tag,
+# integration_rbac assumes a current Hub, but assuming wrong here would put CoreIQ's /api/admin/* behind a role
+# no one can grant on an older Hub. So an unparsed tag leaves CoreIQ standalone, and INTEGRATION_RBAC=hub is the
+# explicit opt-in.
+# Call it before write_env: .env carries the resolved INTEGRATION_RBAC (docker-compose.yml reads it) and
+# write_env loads .env back, so afterwards an auto that resolved to hub is indistinguishable from an explicit
+# one. write_env settles the answer into COREIQ_HUB_RBAC, and later steps read that.
+coreiq_rbac() {
+  [ "$(integration_rbac)" = hub ] || { echo legacy; return; }
+  case $(printf '%s' "${INTEGRATION_RBAC:-auto}" | tr 'A-Z' 'a-z') in
+    hub) echo hub ;;
+    *) if [ -n "$(image_version "$IMAGE_HUB")" ]; then echo hub; else echo legacy; fi ;;
+  esac
+}
+
 # One line for the output, and a warning when OL-Integration's image is from the other side of Hub 4.0.4.
 report_integration_rbac() {
   local rbac oli how
@@ -135,8 +150,15 @@ report_integration_rbac() {
     *) how="INTEGRATION_RBAC in install.conf" ;;
   esac
   info "OL-Integration RBAC: $rbac ($how)"
+  if in_list ol-coreiq ${SELECTED_APPS:-} ${INSTALLED_APPS:-}; then
+    info "CoreIQ RBAC: $(coreiq_rbac)"
+    if [ "$(coreiq_rbac)" != "$rbac" ]; then
+      warn "the Hub version cannot be read from IMAGE_HUB ${IMAGE_HUB##*/}: CoreIQ stays standalone, so its resource types and grants do not reach the Hub. On a Hub 4.0.4 or later, set INTEGRATION_RBAC=hub in install.conf to switch it on"
+    fi
+  fi
   oli=$(image_version "$IMAGE_OL_INTEGRATION")
-  if [ -n "$oli" ] && [ "$(rbac_of_version "$oli")" != "$rbac" ]; then
+  if in_list ol-integration ${SELECTED_APPS:-} ${INSTALLED_APPS:-} \
+    && [ -n "$oli" ] && [ "$(rbac_of_version "$oli")" != "$rbac" ]; then
     warn "IMAGE_OL_INTEGRATION ${IMAGE_OL_INTEGRATION##*/} expects RBAC $(rbac_of_version "$oli"), but the Hub uses $rbac: use a Hub and an OL-Integration of the same release (both 4.0.3 or earlier, or both 4.0.4 or later)"
   fi
 }
@@ -183,18 +205,33 @@ write_env() {
       eval "[ -n \"\${$k:-}\" ]" || die "$k is not set (images.conf)"
       eval "kv $k \"\${$k}\""
     done
-    echo "# who answers RBAC with OL-Integration attached (integration_rbac), and its app key when the Hub does"
+    echo "# who answers RBAC with OL-Integration attached (integration_rbac), and the apps' keys when the Hub does"
     kv INTEGRATION_RBAC "$(integration_rbac)"
-    if [ "$(integration_rbac)" = hub ]; then kv INTEGRATION_RBAC_APP_KEY "$(secret OL_INTEGRATION_RBAC_APP_KEY)"; else kv INTEGRATION_RBAC_APP_KEY ""; fi
+    # TENANT_ROLES_PATH: where apps read tenant roles (OL_TENANT_ROLES_BASE_URL) - auth-service when the Hub
+    # answers RBAC, else OL-Integration
     if [ "$(integration_rbac)" = hub ]; then
+      kv INTEGRATION_RBAC_APP_KEY "$(secret OL_INTEGRATION_RBAC_APP_KEY)"
+      kv TENANT_ROLES_PATH auth-service
+    else
+      kv INTEGRATION_RBAC_APP_KEY ""
+      kv TENANT_ROLES_PATH backend
+    fi
+    # CoreIQ's half: every value below is empty on a Hub before 4.0.4, which leaves CoreIQ exactly as it was
+    if [ "$(coreiq_rbac)" = hub ]; then
       kv COREIQ_HUB_RBAC true
       kv COREIQ_RBAC_APP_KEY "$(secret OL_COREIQ_RBAC_APP_KEY)"
       kv COREIQ_TENANT_ROLES_BASE_URL http://ol-hub:8080/auth-service
+      kv COREIQ_AUTH_INTERNAL_URL http://ol-hub
+      kv COREIQ_AUTH_INTERNAL_PORT 9095
+      kv COREIQ_INTERNAL_SERVICE_SECRET "$(secret OL_INTERNAL_SERVICE_SECRET)"
     else
-      kv COREIQ_HUB_RBAC false; kv COREIQ_RBAC_APP_KEY ""; kv COREIQ_TENANT_ROLES_BASE_URL ""
+      kv COREIQ_HUB_RBAC false
+      kv COREIQ_RBAC_APP_KEY ""
+      kv COREIQ_TENANT_ROLES_BASE_URL ""
+      kv COREIQ_AUTH_INTERNAL_URL ""
+      kv COREIQ_AUTH_INTERNAL_PORT ""
+      kv COREIQ_INTERNAL_SERVICE_SECRET ""
     fi
-    # where apps read tenant roles (OL_TENANT_ROLES_BASE_URL): auth-service when the Hub answers RBAC, else OL-Integration
-    if [ "$(integration_rbac)" = hub ]; then kv TENANT_ROLES_PATH auth-service; else kv TENANT_ROLES_PATH backend; fi
     echo "# secrets (from secrets.env)"
     while read -r k _; do
       if [ -n "$k" ] && [ "$k" != OL_DB_PASSWORD ]; then kv "$k" "$(secret "$k")"; fi
@@ -233,7 +270,13 @@ write_hub_switches() {   # write_hub_switches "app app ..."
         echo "OL_GROUP_EVENTS_ENABLED=true"
         keys="ol-integration=$(secret OL_INTEGRATION_RBAC_APP_KEY)"
       fi
-      if in_list ol-coreiq $1; then keys="${keys:+$keys,}coreiq=$(secret OL_COREIQ_RBAC_APP_KEY)"; fi
+      # COREIQ_HUB_RBAC, not coreiq_rbac: write_env has already settled it, and it ran before .env was loaded
+      # back. Selected, not only answering: a CoreIQ that is slow or down would otherwise stay refused by the
+      # Hub until the next installer run. Not INSTALLED_APPS - remove must revoke the key, and it still lists
+      # the app being removed.
+      if [ "${COREIQ_HUB_RBAC:-false}" = true ] && in_list ol-coreiq $1 ${SELECTED_APPS:-}; then
+        keys="${keys:+$keys,}coreiq=$(secret OL_COREIQ_RBAC_APP_KEY)"
+      fi
       [ -z "$keys" ] || echo "OL_RBAC_APP_KEYS=$keys"
     fi
     [ "${EDGE_LICENSE_ONLY:-false}" != true ] || echo "OL_HUB_LICENSE_LIMITS_ENABLED=true"
