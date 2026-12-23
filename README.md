@@ -521,7 +521,7 @@ Re-running `./ol-hub-docker.sh` is always safe and repairs most problems.
 | Sign-in error "Invalid parameter: redirect_uri" | The page's address is not allowed: run `./ol-hub-docker.sh sync-keycloak` (after changing addresses), or add it to `EXTRA_REDIRECT_URIS`. |
 | OL Terminal / OL Code area stays empty in the Hub | The browser does not trust their address yet: `./ol-hub-docker.sh trust-certificate`, or open that app's address once and accept the warning. |
 | An app answers 401 although you are signed in | Wrong addresses after a change: run `./ol-hub-docker.sh` again (it re-applies everything), then sign out and in. |
-| The Team page says "Failed to load members", or Add user says the session expired | The Hub is not allowed to call Keycloak's admin API: run `./ol-hub-docker.sh` again, then `./ol-hub-docker.sh restart ol-hub`. |
+| The Team page says "Failed to load members", or Add user says the session expired | The Hub is not allowed to call Keycloak's admin API: run `./ol-hub-docker.sh` again. |
 | An app says "The Hub licence ... could not be read", or "Tenant not found or inactive" | The licence is not active: `./ol-hub-docker.sh activate-license master-license.jwt`. Sign in as `ol-hub`, the built-in admin. |
 | `licence ... is already used by tenant ...` | That licence belongs to another tenant: use the `TENANT_ID` shown, or ask OpenLegacy for a new licence. |
 | `Licence activation failed: HTTP 4xx` | The Hub refused the licence (expired, not a master licence): the message says why. |
