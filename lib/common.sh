@@ -388,7 +388,7 @@ load_config() {
   : "${MASTER_LICENSE_FILE:=}" "${EDGE_LICENSE_ONLY:=false}" "${EDGE_LICENSE_FILE:=}"
   : "${TENANT_ORGANIZATION:=OpenLegacy}" "${TENANT_CONTACT:=}" "${TENANT_ID:=}"
   : "${HUB_ADMIN_EMAIL=admin@openlegacy.com}"
-  : "${PULL_IMAGES:=true}" "${WAIT_TIMEOUT:=900}"
+  : "${PULL_IMAGES:=true}" "${WAIT_TIMEOUT:=900}" "${INTEGRATION_RBAC:=auto}"
   [ -n "${APPS+x}" ] || APPS=__unset__
 }
 

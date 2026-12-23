@@ -244,8 +244,11 @@ services:
       OL_NOTIFICATIONS_INTERNAL_PORT: "9097"
       OL_BACKEND_INTERNAL_PORT: "9095"
       OL_INTERNAL_SERVICE_SECRET_ENFORCED: "true"
-      OL_RBAC_READ_SOURCE: legacy
-      OL_RBAC_WRITE_SOURCE: legacy
+      # legacy with Hub 4.0.3 and earlier, hub with 4.0.4 and later (INTEGRATION_RBAC in install.conf, see README)
+      OL_RBAC_READ_SOURCE: ${INTEGRATION_RBAC:-legacy}
+      OL_RBAC_WRITE_SOURCE: ${INTEGRATION_RBAC:-legacy}
+      # empty with legacy; with hub, the key the Hub's OL_RBAC_APP_KEYS binds to ol-integration
+      OL_RBAC_APP_KEY: ${INTEGRATION_RBAC_APP_KEY:-}
       OL_TOKEN_REVOCATION_ENABLED: "false"
       OL_PREMIUM_CLASSIFICATION_MODE: ENFORCE
       OL_SCREEN_PORT: "1512"
@@ -408,6 +411,12 @@ services:
       OL_HUB_AUTH_SERVICE_URL: ${PUBLIC_HUB_URL}/auth-service
       OL_HUB_BACKOFFICE_URL: ${PUBLIC_HUB_URL}/backoffice
       OL_HUB_RUNTIME_SERVICE_URL: ${PUBLIC_HUB_URL}/runtime
+      # Tenant-role lookups (who is admin) go over the Docker network: to auth-service when the Hub answers RBAC
+      # (Hub 4.0.4 and later), else to OL-Integration (TENANT_ROLES_PATH, written by the installer from INTEGRATION_RBAC).
+      # From 1.12 OL Next otherwise derives them from OL_HUB_AUTH_SERVICE_URL above, the public address,
+      # which a container cannot use: its certificate is not trusted inside the container, and with
+      # APPS_DOMAIN=localhost the name is not reachable. Every lookup would fail and every admin action be refused.
+      OL_TENANT_ROLES_BASE_URL: http://ol-hub:8080/${TENANT_ROLES_PATH:-auth-service}
       OL_DB_URL: jdbc:postgresql://${OL_DB_HOST}:${OL_DB_PORT}/${OL_DB_NAME}
       OL_NEXT_MIGRATE_ON_START: "true"
       OL_DATA_DIR: /data/ol-next

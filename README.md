@@ -372,6 +372,7 @@ The installer creates `install.conf` on the first run (template: `install.conf.e
 | `PULL_IMAGES` | `true` | `false`: use images already on the computer (offline installs, see [Upgrading](#upgrading)) |
 | `WAIT_TIMEOUT` | `900` | seconds to wait for each component; raise it on slow computers |
 | `IMAGE_*` | `images.conf` | override one image, e.g. to pin a digest |
+| `INTEGRATION_RBAC` | `auto` | who answers RBAC with OL Integration installed: `legacy` for Hub 4.0.3 and earlier, `hub` for Hub 4.0.4 and later. `auto` reads the version from `IMAGE_HUB`. See [OL Integration and the Hub version](#ol-integration-and-the-hub-version-rbac) |
 
 ## How it works
 
@@ -496,6 +497,30 @@ modal for such a tenant; the fix ships with `@ol/kit` 0.8.13, in OL Integration 
 2. Copy this folder and that file to the computer **without** internet.
 3. There: `./ol-hub-docker.sh load-images ol-hub-images.tar` — loads the images and sets `PULL_IMAGES=false`.
 4. Run `./ol-hub-docker.sh` as usual.
+
+### OL Integration and the Hub version (RBAC)
+
+With OL Integration installed, the Hub and OL Integration must agree on who answers RBAC (roles, groups and
+resource grants). Hub 4.0.4 changed this, and a Hub refuses to start with OL Integration attached when the
+settings do not match its version. The installer picks the settings from the `IMAGE_HUB` tag
+(`INTEGRATION_RBAC=auto` in `install.conf`), so a normal install needs no action:
+
+| Hub version | `INTEGRATION_RBAC` | What the installer sets |
+|---|---|---|
+| **4.0.3 and earlier** | `legacy` | `OL_RBAC_READ_SOURCE=legacy` and `OL_RBAC_WRITE_SOURCE=legacy` on the Hub and OL Integration: OL Integration's `data_<tenant>` schemas are the RBAC authority. |
+| **4.0.4 and later** | `hub` | `OL_RBAC_READ_SOURCE=hub` and `OL_RBAC_WRITE_SOURCE=hub` on the Hub and OL Integration: the Hub is the RBAC authority. The Hub also gets `OL_GROUP_EVENTS_ENABLED=true` and `OL_RBAC_APP_KEYS=ol-integration=<key>`, and OL Integration gets the same key as `OL_RBAC_APP_KEY`. The key is generated once (`OL_INTEGRATION_RBAC_APP_KEY` in `secrets.env`) and kept. OL Integration 4.0.5 and later do not start without it. |
+
+- **Use a Hub and OL Integration of the same release** in `images.conf`: both 4.0.3 or earlier, or both 4.0.4 or
+  later. The installer prints `OL-Integration RBAC: <legacy|hub>` and warns when the two images do not match.
+- **Set `INTEGRATION_RBAC=legacy` or `hub` only** when the `IMAGE_HUB` tag has no version (for example a digest or
+  `latest`: the installer then assumes `hub`), or when OpenLegacy support asks you to.
+- **Upgrading from Hub 4.0.3 or earlier to 4.0.4 or later with OL Integration:** change both images in
+  `images.conf` together and run `./ol-hub-docker.sh`. It switches the settings above, and on its first start OL
+  Integration hands its RBAC rows over to the Hub once. Back up the database first ([Data, secrets and
+  backups](#data-secrets-and-backups)): the hand-over cannot be undone, and going back to 4.0.3 means restoring that
+  backup.
+- **Removing OL Integration later is not supported** in either mode: its `data_<tenant>` schemas keep grants that
+  belong to the Hub's groups.
 
 ## Troubleshooting
 
