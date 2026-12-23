@@ -63,7 +63,8 @@ ${C_BOLD}Without internet${C_RESET}
 
 ${C_BOLD}Other${C_RESET}
   trust-certificate   Make this computer's browsers trust the certificate (no warnings).
-  sync-keycloak       Re-apply the sign-in settings (after changing addresses).
+  sync-keycloak       Re-apply the sign-in settings (after changing addresses) and repair
+                      the Hub's Keycloak permissions (Team page or Add user answering 401).
   uninstall           Remove the containers. The data is kept; install brings it back.
   uninstall --purge   Remove everything (ALL data, passwords, install.conf) and start over.
   help                This list.
