@@ -508,7 +508,7 @@ settings do not match its version. The installer picks the settings from the `IM
 | Hub version | `INTEGRATION_RBAC` | What the installer sets |
 |---|---|---|
 | **4.0.3 and earlier** | `legacy` | `OL_RBAC_READ_SOURCE=legacy` and `OL_RBAC_WRITE_SOURCE=legacy` on the Hub and OL Integration: OL Integration's `data_<tenant>` schemas are the RBAC authority. |
-| **4.0.4 and later** | `hub` | `OL_RBAC_READ_SOURCE=hub` and `OL_RBAC_WRITE_SOURCE=hub` on the Hub and OL Integration: the Hub is the RBAC authority. The Hub also gets `OL_GROUP_EVENTS_ENABLED=true` and `OL_RBAC_APP_KEYS=ol-integration=<key>`, and OL Integration gets the same key as `OL_RBAC_APP_KEY`. The key is generated once (`OL_INTEGRATION_RBAC_APP_KEY` in `secrets.env`) and kept. OL Integration 4.0.5 and later do not start without it. |
+| **4.0.4 and later** | `hub` | `OL_RBAC_READ_SOURCE=hub` and `OL_RBAC_WRITE_SOURCE=hub` on the Hub and OL Integration: the Hub is the RBAC authority. The Hub also gets `OL_GROUP_EVENTS_ENABLED=true` and `OL_RBAC_APP_KEYS=ol-integration=<key>`, and OL Integration gets the same key as `OL_RBAC_APP_KEY`. The key is generated once (`OL_INTEGRATION_RBAC_APP_KEY` in `secrets.env`) and kept. OL Integration 4.0.5 and later do not start without it. With CoreIQ installed, the same setting turns on CoreIQ's Hub RBAC and binds `coreiq=<key>` as well, so CoreIQ's resource types reach the Hub; CoreIQ's `/api/admin/*` then needs the `coreiq:admin` role on top of the admin passkey. |
 
 - **Use a Hub and OL Integration of the same release** in `images.conf`: both 4.0.3 or earlier, or both 4.0.4 or
   later. The installer prints `OL-Integration RBAC: <legacy|hub>` and warns when the two images do not match.
