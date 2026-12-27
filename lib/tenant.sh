@@ -140,6 +140,11 @@ tenant_license() {
 }
 
 curl_hub() {   # curl with the public host names resolved to this computer (no DNS needed)
+  # your own Keycloak (KEYCLOAK_URL) is somewhere else, even when it has the name the bundled one would get
+  if [ "${KC_MODE:-bundled}" = external ]; then
+    curl -sk --max-time 60 --resolve "$HUB_HOST:$HTTPS_PORT:127.0.0.1" "$@"
+    return
+  fi
   curl -sk --max-time 60 \
     --resolve "$HUB_HOST:$HTTPS_PORT:127.0.0.1" --resolve "$KEYCLOAK_HOST:$HTTPS_PORT:127.0.0.1" "$@"
 }
@@ -157,6 +162,10 @@ hub_put_as_admin() {   # hub_put_as_admin <path> <dir>
   for i in 1 2 3 4 5 6; do   # the admin role may take a moment to resolve right after the apps start
     tok=$(admin_token)
     if [ -z "$tok" ]; then
+      if [ "$KC_MANAGED" != true ]; then   # your own realm: its ol-hub user has a password only you know
+        warn "the installer cannot sign in as '$HUB_ADMIN_USER': your Keycloak has another password for it, or no such user"
+        HUB_PUT_CODE=no-sign-in; return 0
+      fi
       [ "$i" -lt 6 ] && { info "  no sign-in token from $PUBLIC_KEYCLOAK_URL yet - retrying in 10s ($i/6)"; sleep 10; continue; }
       rm -rf "$2"; die "user '$HUB_ADMIN_USER' cannot sign in at $PUBLIC_KEYCLOAK_URL (./ol-hub-docker.sh sync-keycloak, then ./ol-hub-docker.sh activate-license)"
     fi
@@ -215,6 +224,11 @@ activate_master_license() {
   tmp=$(licence_tmp_dir)
   printf '{"license":"%s"}' "$LIC_JWT" > "$tmp/body.json"
   hub_put_as_admin "/backoffice/api/v1/tenants/$tid/license" "$tmp"
+  if [ "$HUB_PUT_CODE" = no-sign-in ]; then
+    rm -rf "$tmp"
+    warn "the licence is not active yet: sign in to $PUBLIC_HUB_URL as an administrator and activate $(basename "$MASTER_LICENSE_FILE") there"
+    return 0
+  fi
   if [ "${HUB_PUT_CODE#2}" = "$HUB_PUT_CODE" ]; then
     msg=$(hub_put_error "$tmp")
     rm -rf "$tmp"
@@ -301,6 +315,11 @@ store_edge_license() {
   tmp=$(licence_tmp_dir)
   printf '{"license":"%s"}' "$EDGE_LIC" > "$tmp/body.json"
   hub_put_as_admin "/backoffice/api/v1/tenants/$tid/edge-license" "$tmp"
+  if [ "$HUB_PUT_CODE" = no-sign-in ]; then
+    rm -rf "$tmp"
+    warn "the OL Edge licence is not stored yet: sign in to $PUBLIC_HUB_URL as an administrator and store it there"
+    return 0
+  fi
   if [ "${HUB_PUT_CODE#2}" = "$HUB_PUT_CODE" ]; then
     msg=$(hub_put_error "$tmp")
     rm -rf "$tmp"

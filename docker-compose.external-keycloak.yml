@@ -1,0 +1,8 @@
+# Added on top of docker-compose.yml only with KEYCLOAK_URL in install.conf (ol-hub-docker.sh sets COMPOSE_FILE in .env).
+#
+# Your own Keycloak takes the place of the bundled one: a profile that nothing selects keeps that container from
+# starting. The Hub and the apps get your Keycloak's address from .env (PUBLIC_KEYCLOAK_URL, KEYCLOAK_INTERNAL_ORIGIN).
+
+services:
+  keycloak:
+    profiles: [bundled-keycloak]

@@ -288,6 +288,7 @@ The menu (`./ol-hub-docker.sh`, or double-click `ol-hub-docker.cmd` on Windows) 
 | Remove an app, its data is kept (the menu shows the installed apps as a list to mark) | `./ol-hub-docker.sh remove ol-coreiq` |
 | Remove an app and delete its data | `./ol-hub-docker.sh remove ol-coreiq --purge` |
 | Replace the licence | `./ol-hub-docker.sh activate-license /path/to/new-license.jwt` |
+| See whether Keycloak has every setting the Hub needs (changes nothing) | `./ol-hub-docker.sh check-keycloak` |
 | Apply changed settings, upgrade, or repair | `./ol-hub-docker.sh` |
 | Trust the certificate on this computer | `./ol-hub-docker.sh trust-certificate` |
 | Prepare an install without internet | `./ol-hub-docker.sh save-images` (with internet), then `load-images <file>` (see [Upgrading](#upgrading)) |
@@ -369,10 +370,60 @@ The installer creates `install.conf` on the first run (template: `install.conf.e
 | `HUB_HOST`, `KEYCLOAK_HOST`, `OL_CODE_HOST`, `OL_TERMINAL_HOST`, `OL_DATAIQ_BATCH_HOST` | `<name>.<APPS_DOMAIN>` | a different host name for one address |
 | `EXTRA_REDIRECT_URIS` | none | more addresses allowed to sign in (Keycloak client `hub-spa`), space separated |
 | `DB_HOST` … `DB_PASSWORD` | bundled PostgreSQL | an external PostgreSQL 17: set `DB_HOST` and `DB_PASSWORD` (the user must be able to create schemas; the host must be reachable from Docker) |
+| `KEYCLOAK_URL` | bundled Keycloak | the address of your own Keycloak, ending in `/auth`: see [Your own Keycloak](#your-own-keycloak) |
+| `KEYCLOAK_CLIENT_SECRET` | generated | the secret of client `hub-client` in your own realm `ol-hub`; needed once, kept in `secrets.env` |
+| `KEYCLOAK_INTERNAL_URL` | `KEYCLOAK_URL` | only when the containers reach your Keycloak at another address |
+| `KEYCLOAK_MANAGE` | `auto` | `auto`: the installer changes only a realm it made itself. `true`: it adds missing settings to yours too. `false`: never |
 | `PULL_IMAGES` | `true` | `false`: use images already on the computer (offline installs, see [Upgrading](#upgrading)) |
 | `WAIT_TIMEOUT` | `900` | seconds to wait for each component; raise it on slow computers |
 | `IMAGE_*` | `images.conf` | override one image, e.g. to pin a digest |
 | `INTEGRATION_RBAC` | `auto` | who answers RBAC for OL Integration and CoreIQ: `legacy` for Hub 4.0.3 and earlier, `hub` for Hub 4.0.4 and later. `auto` reads the version from `IMAGE_HUB`. See [RBAC and the Hub version](#rbac-and-the-hub-version) |
+
+## Your own Keycloak
+
+The installer changes only a Keycloak realm that it made itself. A Keycloak of yours it only reads: it lists each setting the
+Hub misses, with the fix. There are two ways to use yours:
+
+| | `KEYCLOAK_URL`: a Keycloak you run | `DB_HOST`: a database that already holds your Keycloak's tables |
+|---|---|---|
+| The installer's own Keycloak | not started | runs on your tables: stop yours first |
+| Realm `ol-hub` | yours, only read | yours, only read. `./ol-hub-docker.sh sync-keycloak` offers to add what is missing, and asks first |
+| No realm `ol-hub` there | the installer writes a realm file for you to import | asks before it lets Keycloak create one |
+| Another Keycloak version | yours stays as it is (tested with Keycloak 26.8) | asks before an older version's tables are migrated; stops at a newer version |
+
+**With `KEYCLOAK_URL`:**
+
+1. Your Keycloak must answer under `/auth`: `https://sso.example.com/auth`. The Hub always calls it there. A Keycloak at `/`
+   needs `KC_HTTP_RELATIVE_PATH=/auth`, or a proxy that publishes it under `/auth`.
+2. Set `KEYCLOAK_URL` in `install.conf`. Your Keycloak must be reachable from this computer and from Docker; if the
+   containers need another address, set `KEYCLOAK_INTERNAL_URL` too.
+3. **No realm `ol-hub` yet:** the installer writes `generated/realm-ol-hub.json` (also: `./ol-hub-docker.sh keycloak-realm`). In your
+   Keycloak: *Realm drop-down > Create realm*, select the file, *Create*. It holds the clients, the roles and the administrator
+   `ol-hub`, with this installation's addresses and secrets. Delete the file afterwards.
+   **The realm is there:** set `KEYCLOAK_CLIENT_SECRET` in `install.conf` to the secret of its client `hub-client`
+   (Clients > hub-client > Credentials).
+4. Run `./ol-hub-docker.sh` again. It goes on when the realm answers and the secret is right. Everything else it lists with the fix.
+
+Check at any time, for example after adding an app: `./ol-hub-docker.sh check-keycloak`. It signs in only as the Hub's own client and
+changes nothing. It looks at:
+
+| Setting | Why |
+|---|---|
+| `hub-client`: secret, service account | the Hub reads and manages users with it |
+| `hub-client`: scope `kc-admin-api` | Keycloak 26.8 refuses administration calls without it (Team page, change password) |
+| `hub-spa`: Valid redirect URIs for the Hub and each app with its own address | without it, sign-in ends with "Invalid parameter: redirect_uri" |
+| `hub-spa`: mapper for `ol-tenantId` | puts the tenant into the token |
+| Unmanaged attributes: Enabled | or Keycloak drops the users' `ol-tenantId` |
+| User id `9a780e8b-ba98-4f0c-8424-4e4cc27b1f67` with `ol-tenantId` | the built-in administrator of the Hub |
+
+**`KEYCLOAK_MANAGE`** says whether the installer may change the realm. `auto` (the default): only a realm it made itself.
+`true`: your clear yes; it adds missing settings on every run and lets Keycloak migrate older tables. It needs an administrator
+of your Keycloak in `secrets.env` (`KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD`). `false`: never, not even its own realm. `-y` is not a yes to changing your Keycloak.
+
+An installation made by an earlier version of this installer counts as the installer's own realm. If it runs on a database that
+held your Keycloak before, set `KEYCLOAK_MANAGE=false`.
+
+The sign-in page of a Keycloak at `KEYCLOAK_URL` is its own: the OpenLegacy theme is only in the OpenLegacy Keycloak.
 
 ## How it works
 
@@ -384,8 +435,8 @@ The installer creates `install.conf` on the first run (template: `install.conf.e
 | 1. Settings | `secrets.env` is generated once (passwords and encryption keys). `.env` and `generated/hub-apps.env` are written from `install.conf`, `images.conf` and `secrets.env`. |
 | 2. Images | `docker compose pull` |
 | 3. Proxy, PostgreSQL | the HTTPS proxy starts; PostgreSQL starts and gets the schema `keycloak` |
-| 4. Keycloak | imports realm `ol-hub` on its first start (`config/keycloak/realm-ol-hub.json`) |
-| 5. Hub | `ol-hub-migrate` runs the Hub's database migration, then the Hub starts. The installer writes the ACTIVE tenant row and, in Keycloak, the admin user `ol-hub` (fixed id `9a780e8b-…`, the admin the Hub and OL Integration create) with its tenant and role. It also adds every address to the `hub-spa` redirect URIs. Then it activates the master licence through the Hub (`PUT /backoffice/api/v1/tenants/<id>/license`, as the Hub's licence screen does). A refused licence stops here, before the apps. |
+| 4. Keycloak | imports realm `ol-hub` on its first start (`config/keycloak/realm-ol-hub.json`). [Your own](#your-own-keycloak): checked, not changed |
+| 5. Hub | `ol-hub-migrate` runs the Hub's database migration, then the Hub starts. The installer writes the ACTIVE tenant row and, in Keycloak, the admin user `ol-hub` (fixed id `9a780e8b-…`, the admin the Hub and OL Integration create) with its tenant and role. It also adds every address to the `hub-spa` redirect URIs (in [your own Keycloak](#your-own-keycloak) it only lists what is missing). Then it activates the master licence through the Hub (`PUT /backoffice/api/v1/tenants/<id>/license`, as the Hub's licence screen does). A refused licence stops here, before the apps. |
 | 6. Apps | One after the other: OL Integration first, then TermIQ, DataIQ with DataIQ batch, AppIQ and the rest; each one answers before the next starts. Each app is switched on in the Hub (`generated/hub-apps.env`, from `config/hub/apps/<app>.env`) **only once it answers**: a switch without a running app stops the Hub page from loading. |
 | End | offers to trust the certificate on this computer and to open the Hub in the browser |
 
@@ -551,10 +602,10 @@ Re-running `./ol-hub-docker.sh` is always safe and repairs most problems.
 | `Docker has an expired login for public.ecr.aws` | An old `docker login public.ecr.aws` expired; Docker then refuses even public images. The installer downloads them without that login and carries on. To fix it for good: `docker logout public.ecr.aws`. |
 | The browser says "Your connection is not private" | Expected with the self-signed certificate: `./ol-hub-docker.sh trust-certificate`, or continue past the warning ([Certificates](#certificates)). |
 | The address does not open at all | `localhost`: use Chrome, Edge or Firefox. Another computer: its DNS (or hosts file) must point the names at this computer, and the firewall must allow port 443. |
-| Sign-in error "Invalid parameter: redirect_uri" | The page's address is not allowed: run `./ol-hub-docker.sh sync-keycloak` (after changing addresses), or add it to `EXTRA_REDIRECT_URIS`. |
+| Sign-in error "Invalid parameter: redirect_uri" | The page's address is not allowed: run `./ol-hub-docker.sh sync-keycloak` (after changing addresses), or add it to `EXTRA_REDIRECT_URIS`. In [your own Keycloak](#your-own-keycloak), `check-keycloak` names the address to add. |
 | OL Terminal / OL Code area stays empty in the Hub | The browser does not trust their address yet: `./ol-hub-docker.sh trust-certificate`, or open that app's address once and accept the warning. |
 | An app answers 401 although you are signed in | Wrong addresses after a change: run `./ol-hub-docker.sh` again (it re-applies everything), then sign out and in. |
-| The Team page says "Failed to load members", or Add user says the session expired | The Hub is not allowed to call Keycloak's admin API: run `./ol-hub-docker.sh` again. |
+| The Team page says "Failed to load members", or Add user says the session expired | The Hub is not allowed to call Keycloak's admin API: run `./ol-hub-docker.sh` again. In [your own Keycloak](#your-own-keycloak), `check-keycloak` names the missing setting. |
 | An app says "The Hub licence ... could not be read", or "Tenant not found or inactive" | The licence is not active: `./ol-hub-docker.sh activate-license master-license.jwt`. Sign in as `ol-hub`, the built-in admin. |
 | `licence ... is already used by tenant ...` | That licence belongs to another tenant: use the `TENANT_ID` shown, or ask OpenLegacy for a new licence. |
 | `Licence activation failed: HTTP 4xx` | The Hub refused the licence (expired, not a master licence): the message says why. |
@@ -575,6 +626,7 @@ install.conf.example          settings template; install.conf = your settings (c
 images.conf                   image per component
 docker-compose.yml            every component, with all its settings
 docker-compose.localhost.yml  added only with APPS_DOMAIN=localhost (*.localhost names inside the containers)
+docker-compose.external-keycloak.yml  added only with KEYCLOAK_URL (your own Keycloak: no Keycloak container)
 config/caddy/Caddyfile        HTTPS proxy: one address per component
 config/keycloak/              realm ol-hub (imported on Keycloak's first start)
 config/postgres/initdb/       creates the schema keycloak on the database's first start

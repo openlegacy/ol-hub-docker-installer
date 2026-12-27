@@ -246,7 +246,7 @@ app_deps() { deps_of "$1"; [ -z "$DEPS" ] || echo "$DEPS"; }
 
 # Memory (MB) each component needs to run comfortably (its memory request on Kubernetes). Measured idle use is
 # lower; Java start-up needs the room. check_memory adds them up for the chosen apps.
-core_mem_mb() { echo $(( 64 + 512 + 768 + 1024 )); }   # proxy + postgres + keycloak + hub
+core_mem_mb() { if [ "${KC_MODE:-bundled}" = external ]; then echo $(( 64 + 512 + 1024 )); else echo $(( 64 + 512 + 768 + 1024 )); fi; }   # proxy + postgres + keycloak + hub
 app_mem_mb() {
   case $1 in
     ol-integration|ol-dataiq) echo 1024 ;;
@@ -376,6 +376,7 @@ set_conf() {
 safe_text() { case $1 in *[\"\'\$\\\`]*) return 1 ;; esac; return 0; }
 
 load_config() {
+  local given=${KEYCLOAK_CLIENT_SECRET:-}      # given for one run in the environment: wins over install.conf
   load_kv_file "$ROOT/images.conf"
   CONF_EXISTS=false
   if [ -f "$CONF_FILE" ]; then
@@ -385,6 +386,8 @@ load_config() {
   : "${OL_DATAIQ_BATCH_HOST:=}" "${EXTRA_REDIRECT_URIS:=}"
   : "${HTTPS_PORT:=443}" "${HTTP_PORT:=80}" "${TLS_MODE:=selfsigned}" "${ACME_EMAIL:=}"
   : "${DB_HOST:=}" "${DB_PORT:=5432}" "${DB_NAME:=postgres}" "${DB_USER:=postgres}" "${DB_PASSWORD:=}"
+  : "${KEYCLOAK_URL:=}" "${KEYCLOAK_INTERNAL_URL:=}" "${KEYCLOAK_CLIENT_SECRET:=}" "${KEYCLOAK_MANAGE:=auto}"
+  [ -z "$given" ] || KEYCLOAK_CLIENT_SECRET=$given
   : "${MASTER_LICENSE_FILE:=}" "${EDGE_LICENSE_ONLY:=false}" "${EDGE_LICENSE_FILE:=}"
   : "${TENANT_ORGANIZATION:=OpenLegacy}" "${TENANT_CONTACT:=}" "${TENANT_ID:=}"
   : "${HUB_ADMIN_EMAIL=admin@openlegacy.com}"
@@ -531,6 +534,7 @@ finalize_config() {
     [ -n "$DB_PASSWORD" ] || die "DB_PASSWORD is required with an external DB_HOST"
     case $DB_PASSWORD in *\'*) die "DB_PASSWORD must not contain a single quote (')" ;; esac
   fi
+  derive_keycloak
   case $WAIT_TIMEOUT in ''|*[!0-9]*) die "WAIT_TIMEOUT must be a number of seconds" ;; esac
 
   # Apps already installed always stay selected: a re-run never removes an app (./ol-hub-docker.sh remove does)

@@ -63,8 +63,12 @@ ${C_BOLD}Without internet${C_RESET}
 
 ${C_BOLD}Other${C_RESET}
   trust-certificate   Make this computer's browsers trust the certificate (no warnings).
+  check-keycloak      Has Keycloak every setting the Hub needs? Lists what is missing and how to
+                      fix it. Changes nothing.
   sync-keycloak       Re-apply the sign-in settings (after changing addresses) and repair
                       the Hub's Keycloak permissions (Team page or Add user answering 401).
+                      In a Keycloak that this installer did not install, it asks first.
+  keycloak-realm      Your own Keycloak: write the realm file to import into it.
   uninstall           Remove the containers. The data is kept; install brings it back.
   uninstall --purge   Remove everything (ALL data, passwords, install.conf) and start over.
   help                This list.
@@ -90,7 +94,7 @@ while [ $# -gt 0 ]; do
     -y|--yes) ASSUME_YES=true ;;
     --purge) PURGE=true ;;
     -h|--help|help) show_help; exit 0 ;;
-    menu|install|add|remove|status|credentials|start|stop|restart|logs|activate-license|create-tenant|sync-keycloak|trust-certificate|uninstall|save-images|load-images)
+    menu|install|add|remove|status|credentials|start|stop|restart|logs|activate-license|create-tenant|check-keycloak|sync-keycloak|keycloak-realm|trust-certificate|uninstall|save-images|load-images)
       CMD=$1 ;;
     -*) show_help; echo; die "Unknown option '$1'" ;;
     *) CMD_ARGS="$CMD_ARGS $1" ;;
@@ -171,7 +175,8 @@ check_network() {
 show_plan() {
   section "Plan"
   info "Hub (sign in here):  $PUBLIC_HUB_URL"
-  info "Keycloak:            $PUBLIC_KEYCLOAK_URL/auth"
+  if [ "$KC_MODE" = external ]; then info "Keycloak:            $PUBLIC_KEYCLOAK_URL/auth (your own: nothing is installed or changed there)"
+  else info "Keycloak:            $PUBLIC_KEYCLOAK_URL/auth"; fi
   info "Database:            $([ "$BUNDLED_DB" = true ] && echo 'PostgreSQL 17 in Docker' || echo "external $DB_HOST:$DB_PORT/$DB_NAME")"
   info "Certificate:         $TLS_MODE"
   if [ "$EDGE_LICENSE_ONLY" = true ]; then
@@ -236,7 +241,10 @@ pull_anonymous() {   # pull_anonymous <image>...
 # Images of the core and the given apps (from images.conf / install.conf)
 images_for() {   # images_for "<apps>"
   local v a
-  for v in IMAGE_PROXY IMAGE_POSTGRES IMAGE_KEYCLOAK IMAGE_HUB; do eval "printf '%s\n' \"\${$v}\""; done
+  for v in IMAGE_PROXY IMAGE_POSTGRES IMAGE_KEYCLOAK IMAGE_HUB; do
+    [ "$v" != IMAGE_KEYCLOAK ] || [ -z "$KEYCLOAK_URL" ] || continue
+    eval "printf '%s\n' \"\${$v}\""
+  done
   for a in $1; do v=$(image_var "$a"); eval "printf '%s\n' \"\${$v}\""; done
 }
 
@@ -327,8 +335,19 @@ do_install() {
   db_prepare
 
   section "4/6 Keycloak"
-  compose_up keycloak
-  wait_healthy keycloak
+  if [ "$KC_MODE" = external ]; then
+    info "your own Keycloak: $PUBLIC_KEYCLOAK_URL/auth (nothing is installed or changed there)"
+    if [ -n "$(cid keycloak)" ]; then remove_containers keycloak; info "the Keycloak container is removed (its data stays in the database)"; fi
+    keycloak_ready_or_stop
+  else
+    keycloak_origin install
+    compose_up keycloak
+    wait_healthy keycloak
+    if [ "$KC_MODE" = existing ]; then
+      info "realm ol-hub was in this database before: $([ "$KC_MANAGED" = true ] && echo "KEYCLOAK_MANAGE=true, so missing settings are added" || echo "it stays as it is")"
+      keycloak_ready_or_stop
+    fi
+  fi
 
   section "5/6 OpenLegacy Hub"
   # apps that already answer stay switched on; new ones are switched on in step 6
@@ -338,7 +357,7 @@ do_install() {
   ok "migration done"
   wait_answer ol-hub || die "the Hub did not start (./ol-hub-docker.sh logs ol-hub)"
   spin "writing the tenant" seed_tenant || exit 1      # before any app: OL-Integration seeds its admin for every ACTIVE tenant at boot
-  spin "configuring the sign-in (Keycloak)" keycloak_sync || exit 1    # hub-spa redirect URIs, admin user ol-hub and its role
+  keycloak_apply    # hub-spa redirect URIs, admin user ol-hub and its role; or only a check
   spin "activating the licence" activate_license || exit 1 # now, not at the end: a licence the Hub refuses stops the install before the apps start
 
   section "6/6 Apps"
@@ -439,6 +458,11 @@ do_add() {
   section "Switching the apps on in the Hub"
   hub_switch "$SELECTED_APPS"
   set_conf APPS "$SELECTED_APPS"
+  keycloak_origin
+  if [ "$KC_MANAGED" != true ]; then    # an app with an address of its own may need one more redirect URI
+    section "Keycloak check (nothing is changed there)"
+    keycloak_check || true
+  fi
   summary
   if interactive && [ -f "$CRED_FILE" ]; then
     if yes_no "  Update the encrypted passwords file with the new apps?" y; then save_cred_file; fi
@@ -501,18 +525,24 @@ load_installed() {   # settings of an existing install, without questions
   ensure_licence_env
   load_kv_file "$SECRETS_FILE"
   load_kv_file "$ENV_FILE"
+  case $CMD in credentials|check-keycloak|sync-keycloak|keycloak-realm) keycloak_origin ;; esac
 }
 
 summary() {
   section "Done"
   cat <<EOF
 
-  Open ${C_BOLD}$PUBLIC_HUB_URL${C_RESET} and sign in:
+  Open ${C_BOLD}$PUBLIC_HUB_URL${C_RESET} and sign in$([ "$KC_MODE" = bundled ] && echo ":" || echo " with a user of your Keycloak (user $HUB_ADMIN_USER is the first administrator).")
+EOF
+  if [ "$KC_MODE" = bundled ]; then
+    cat <<EOF
       user      $HUB_ADMIN_USER
       password  $(secret HUB_ADMIN_PASSWORD)
 
   Keycloak admin console:  $PUBLIC_KEYCLOAK_URL/auth/admin   (user $(secret KEYCLOAK_ADMIN_USER), password: ./ol-hub-docker.sh credentials)
 EOF
+  fi
+  keycloak_summary
   local a
   if [ -n "$SELECTED_APPS" ]; then
     printf '\n  The apps (after you sign in to the Hub):\n'
@@ -549,7 +579,8 @@ do_status() {
   if ! in_list "$(health_status proxy)" running healthy; then
     warn "the proxy is not running - start everything with ./ol-hub-docker.sh start"
   else
-    printf '  %-18s %s\n' keycloak "$(health_status keycloak)"
+    if [ "$KC_MODE" = external ]; then printf '  %-18s your own, %s/auth (./ol-hub-docker.sh check-keycloak)\n' keycloak "$PUBLIC_KEYCLOAK_URL"
+    else printf '  %-18s %s\n' keycloak "$(health_status keycloak)"; fi
     for a in ol-hub $SELECTED_APPS; do
       if answers "$a"; then printf '  %-18s %sOK%s\n' "$a" "$C_GREEN" "$C_RESET"
       else printf '  %-18s %snot answering%s (%s)\n' "$a" "$C_RED" "$C_RESET" "$(container_state "$a")"; fi
@@ -640,13 +671,38 @@ do_activate_license() {
   load_kv_file "$SECRETS_FILE"; load_kv_file "$ENV_FILE"
   wait_answer ol-hub 60 || die "the Hub is not running - ./ol-hub-docker.sh start"
   spin "writing the tenant" seed_tenant || exit 1
-  spin "configuring the sign-in (Keycloak)" keycloak_sync || exit 1
+  keycloak_origin
+  keycloak_apply
   spin "activating the licence" activate_license || exit 1
 }
 
+do_check_keycloak() {
+  load_installed
+  section "Keycloak check (nothing is changed)"
+  keycloak_check || die "the Hub cannot work with this Keycloak yet"
+}
+
+# A realm the installer did not make is changed only after a clear yes. -y is not one: KEYCLOAK_MANAGE=true is.
 do_sync_keycloak() {
   load_installed
+  if [ "$KC_MANAGED" != true ]; then
+    section "Keycloak check"
+    keycloak_check || [ "$KC_MODE" != external ] || die "the Hub cannot work with this Keycloak yet"
+    [ ${#KC_MISSING[@]} -gt 0 ] || return 0
+    [ "$KC_MODE" != external ] || { info "This is your own Keycloak (KEYCLOAK_URL): the installer cannot change it"; return 0; }
+    case ${KC_MISSING[0]} in "client hub-client cannot sign in"*) die "nothing was changed: the Hub needs that secret first" ;; esac
+    warn "$([ "$KC_MODE" = existing ] && echo "This installer did not make this realm" || echo "KEYCLOAK_MANAGE=false"): it leaves it alone unless you say otherwise."
+    interactive || die "nothing was changed. To let the installer add the missing settings, set KEYCLOAK_MANAGE=true in $(basename "$CONF_FILE")"
+    yes_no "Add the missing settings to realm ol-hub now? Existing settings stay" n || { info "Nothing was changed in Keycloak"; return 0; }
+  fi
   spin "configuring the sign-in (Keycloak)" keycloak_sync || exit 1
+  [ "$KC_MANAGED" = true ] || keycloak_check    # what is left is for you to set by hand
+}
+
+do_keycloak_realm() {
+  load_installed
+  write_realm_file
+  realm_import_help
 }
 
 # The proxy's local certificate authority -> certs/openlegacy-root-ca.crt
@@ -818,7 +874,9 @@ case $CMD in
   restart)           do_restart ;;
   logs)              do_logs ;;
   activate-license|create-tenant) do_activate_license ;;
+  check-keycloak)    do_check_keycloak ;;
   sync-keycloak)     do_sync_keycloak ;;
+  keycloak-realm)    do_keycloak_realm ;;
   trust-certificate) do_trust_certificate ;;
   menu)              do_menu ;;
   uninstall)         do_uninstall ;;
