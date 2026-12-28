@@ -154,19 +154,27 @@ integration_rbac() {
     *) die "INTEGRATION_RBAC=$INTEGRATION_RBAC in install.conf: use auto, legacy (Hub 4.0.3 and earlier) or hub (Hub 4.0.4 and later)" ;;
   esac
 }
-# CoreIQ's half of the posture. It needs a Hub version we could actually read: with a digest or a floating tag,
-# integration_rbac assumes a current Hub, but assuming wrong here would put CoreIQ's /api/admin/* behind a role
-# no one can grant on an older Hub. So an unparsed tag leaves CoreIQ standalone, and INTEGRATION_RBAC=hub is the
-# explicit opt-in.
+# CoreIQ's half of the posture. CoreIQ must also work without OL-Integration, and Hub 4.0.4 and 4.0.5 open the
+# internal port CoreIQ registers its resource types on only with OL-Integration attached (4.0.6 and later always do,
+# HUB-182). Without that port CoreIQ refuses every catalog and admin call with 503, so there it runs standalone.
+# It also needs a Hub version we could actually read: with a digest or a floating tag, integration_rbac assumes a
+# current Hub, but assuming wrong here would put CoreIQ's /api/admin/* behind a role no one can grant on an older
+# Hub. So an unparsed tag leaves CoreIQ standalone, and INTEGRATION_RBAC=hub is the explicit opt-in.
+# Reads SELECTED_APPS: everything installed after this run, so remove sets it to what stays before asking.
 # Call it before write_env: .env carries the resolved INTEGRATION_RBAC (docker-compose.yml reads it) and
 # write_env loads .env back, so afterwards an auto that resolved to hub is indistinguishable from an explicit
 # one. write_env settles the answer into COREIQ_HUB_RBAC, and later steps read that.
 coreiq_rbac() {
+  local v
   [ "$(integration_rbac)" = hub ] || { echo legacy; return; }
-  case $(printf '%s' "${INTEGRATION_RBAC:-auto}" | tr 'A-Z' 'a-z') in
-    hub) echo hub ;;
-    *) if [ -n "$(image_version "$IMAGE_HUB")" ]; then echo hub; else echo legacy; fi ;;
-  esac
+  v=$(image_version "$IMAGE_HUB")
+  if [ -z "$v" ]; then
+    case $(printf '%s' "${INTEGRATION_RBAC:-auto}" | tr 'A-Z' 'a-z') in hub) echo hub ;; *) echo legacy ;; esac
+    return
+  fi
+  if in_list ol-integration ${SELECTED_APPS:-}; then echo hub; return; fi
+  set -- $v
+  if [ "$1" -gt 4 ] || { [ "$1" -eq 4 ] && { [ "$2" -gt 0 ] || [ "$3" -ge 6 ]; }; }; then echo hub; else echo legacy; fi
 }
 
 # One line for the output, and a warning when OL-Integration's image is from the other side of Hub 4.0.4.
@@ -178,10 +186,17 @@ report_integration_rbac() {
     *) how="INTEGRATION_RBAC in install.conf" ;;
   esac
   info "OL-Integration RBAC: $rbac ($how)"
-  if in_list ol-coreiq ${SELECTED_APPS:-} ${INSTALLED_APPS:-}; then
-    info "CoreIQ RBAC: $(coreiq_rbac)"
-    if [ "$(coreiq_rbac)" != "$rbac" ]; then
-      warn "the Hub version cannot be read from IMAGE_HUB ${IMAGE_HUB##*/}: CoreIQ stays standalone, so its resource types and grants do not reach the Hub. On a Hub 4.0.4 or later, set INTEGRATION_RBAC=hub in install.conf to switch it on"
+  if in_list ol-coreiq ${SELECTED_APPS:-}; then
+    if [ "$(coreiq_rbac)" = "$rbac" ]; then
+      info "CoreIQ RBAC: $rbac"
+      if [ "$rbac" = hub ] && [ -z "$(image_version "$IMAGE_HUB")" ] && ! in_list ol-integration ${SELECTED_APPS:-}; then
+        warn "INTEGRATION_RBAC=hub without OL Integration needs a Hub 4.0.6 or later: on an earlier one CoreIQ answers 503"
+      fi
+    elif [ -n "$(image_version "$IMAGE_HUB")" ]; then
+      info "CoreIQ RBAC: standalone (before 4.0.6, the Hub answers CoreIQ only with OL Integration installed)"
+    else
+      info "CoreIQ RBAC: standalone"
+      warn "the Hub version cannot be read from IMAGE_HUB ${IMAGE_HUB##*/}: CoreIQ stays standalone, so its resource types and grants do not reach the Hub. On a Hub 4.0.4 or later (4.0.6 or later without OL Integration), set INTEGRATION_RBAC=hub in install.conf to switch it on"
     fi
   fi
   oli=$(image_version "$IMAGE_OL_INTEGRATION")
@@ -261,7 +276,7 @@ write_env() {
       kv INTEGRATION_RBAC_APP_KEY ""
       kv TENANT_ROLES_PATH backend
     fi
-    # CoreIQ's half: every value below is empty on a Hub before 4.0.4, which leaves CoreIQ exactly as it was
+    # CoreIQ's half: every value below is empty when the Hub does not answer CoreIQ (coreiq_rbac): it runs standalone
     if [ "$(coreiq_rbac)" = hub ]; then
       kv COREIQ_HUB_RBAC true
       kv COREIQ_RBAC_APP_KEY "$(secret OL_COREIQ_RBAC_APP_KEY)"

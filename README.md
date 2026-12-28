@@ -577,9 +577,14 @@ Integration. The installer picks the settings from the `IMAGE_HUB` tag (`INTEGRA
   later. The installer prints `OL-Integration RBAC: <legacy|hub>` and warns when the two images do not match.
 - **Set `INTEGRATION_RBAC=legacy` or `hub` only** when the `IMAGE_HUB` tag has no version (for example a digest or
   `latest`: the installer then assumes `hub`), or when OpenLegacy support asks you to.
+- **CoreIQ works with and without OL Integration.** Hub 4.0.4 and 4.0.5 answer CoreIQ only with OL Integration
+  installed. Without it CoreIQ runs standalone there: its admin area needs the admin passkey only, and grants made in
+  the Hub do not limit who can use its catalogs. From Hub 4.0.6 it uses the Hub's grants in both cases: after that
+  upgrade, users see only the catalogs granted to them. `add ol-integration` and `remove ol-integration`
+  switch an installed CoreIQ.
 - **CoreIQ needs a version it can read.** When the `IMAGE_HUB` tag has no version, CoreIQ stays standalone even
   though OL Integration gets `hub`, because switching it on against an older Hub would lock its administration.
-  The installer warns and prints `CoreIQ RBAC: legacy`; set `INTEGRATION_RBAC=hub` to switch it on anyway.
+  The installer warns and prints `CoreIQ RBAC: standalone`; set `INTEGRATION_RBAC=hub` to switch it on anyway.
 - **CoreIQ administration changes on the first re-run of an existing Hub 4.0.4 or later install.** `/api/admin/*`
   then needs the `coreiq:admin` role as well as the admin passkey. Roles are granted in the Hub, which is the RBAC
   authority in this mode. Grant it to whoever administers CoreIQ before you re-run, or they lose access to those
