@@ -470,7 +470,8 @@ modal for such a tenant; the fix ships with `@ol/kit` 0.8.13, in OL Integration 
   `uninstall --purge` (menu: *Uninstall and DELETE all data*) deletes them, together with the passwords and
   `install.conf`, so the next install starts from the beginning. Your licence file is kept.
 - **Secrets** (passwords and encryption keys) are in `secrets.env`, generated once and never changed by the
-  installer. **Never delete or change the encryption keys:** the data stored with them becomes unreadable.
+  installer (one exception: a DataIQ key that an earlier installer wrote in the wrong format is rewritten as the
+  same key). **Never delete or change the encryption keys:** the data stored with them becomes unreadable.
 - **Back up the database, `secrets.env` and `master-license.jwt` together.** The data cannot be read without the
   keys. For example, while everything runs:
 
