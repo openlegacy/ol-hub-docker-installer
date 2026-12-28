@@ -71,6 +71,24 @@ DB_NAME=postgres
 DB_USER=postgres
 DB_PASSWORD=
 
+# Your own Keycloak instead of the bundled one: its address up to and including /auth, for example
+# https://sso.example.com/auth. The Hub always calls Keycloak under /auth (Keycloak setting
+# KC_HTTP_RELATIVE_PATH=/auth, or a proxy that publishes it there). The installer never changes it: it writes a
+# realm file for you to import, and checks the settings.
+KEYCLOAK_URL=
+# The secret of its client hub-client, when realm ol-hub exists there already (or in the database of DB_HOST).
+# Needed once: the installer keeps it in secrets.env.
+KEYCLOAK_CLIENT_SECRET=
+# Only when the Docker containers cannot use KEYCLOAK_URL: the address they use (same form, ends with /auth)
+KEYCLOAK_INTERNAL_URL=
+# The installer checks the certificate of KEYCLOAK_URL, because it sends passwords there. When a private CA signed it and
+# this computer does not trust that CA yet: the file with the CA certificate (PEM), e.g. ./certs/keycloak-ca.pem
+KEYCLOAK_CA=
+# May the installer change the realm? auto = only a realm it made itself; when the database of DB_HOST already
+# holds a Keycloak of yours, it only lists what is missing. true = your yes to every change: add missing settings on
+# every run, make realm ol-hub, let a new Keycloak version migrate the tables. false = never.
+KEYCLOAK_MANAGE=auto
+
 # Download the images on every install (false: use images that are already loaded, e.g. with docker load)
 PULL_IMAGES=true
 

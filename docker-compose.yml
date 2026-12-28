@@ -65,7 +65,8 @@ services:
       TLS_MODE: ${TLS_MODE}
       ACME_EMAIL: ${ACME_EMAIL}
       PUBLIC_HUB_URL: ${PUBLIC_HUB_URL}
-      PUBLIC_KEYCLOAK_URL: ${PUBLIC_KEYCLOAK_URL}
+      # the address of the bundled Keycloak; PUBLIC_KEYCLOAK_URL is your own one with KEYCLOAK_URL
+      PUBLIC_KEYCLOAK_URL: ${PROXY_KEYCLOAK_URL:-${PUBLIC_KEYCLOAK_URL}}
       PUBLIC_OL_CODE_URL: ${PUBLIC_OL_CODE_URL}
       PUBLIC_OL_TERMINAL_URL: ${PUBLIC_OL_TERMINAL_URL}
       PUBLIC_OL_DATAIQ_BATCH_URL: ${PUBLIC_OL_DATAIQ_BATCH_URL}
@@ -116,7 +117,8 @@ services:
   # 2. Keycloak 26 (openlegacy-keycloak) with realm ol-hub (clients hub-spa, hub-client).
   #    The realm is imported once, on the first start, from config/keycloak/realm-ol-hub.json. Its
   #    ${KEYCLOAK_MANAGEMENT_CLIENT_SECRET} and ${HUB_SPA_REDIRECT_URI} placeholders are filled in by Keycloak
-  #    from the environment below. ol-hub-docker.sh then keeps the hub-spa redirect URIs and the admin user in sync.
+  #    from the environment below. ol-hub-docker.sh then keeps the hub-spa redirect URIs and the admin user in sync,
+  #    unless the database already held a Keycloak of yours (lib/keycloak.sh). Not started with KEYCLOAK_URL.
   # --------------------------------------------------------------------------------------------------
   keycloak:
     <<: *common
@@ -178,7 +180,7 @@ services:
     image: ${IMAGE_HUB}
     # JVM options are the entrypoint's 2nd argument, e.g.  command: ["", "-Xmx2g"]
     depends_on:
-      keycloak: {condition: service_healthy}
+      keycloak: {condition: service_healthy, required: false}     # not started with your own (KEYCLOAK_URL)
       ol-hub-migrate: {condition: service_completed_successfully}
     # RBAC source + the settings of every app switched on in the Hub (written by ol-hub-docker.sh from config/hub/)
     env_file:
@@ -192,14 +194,14 @@ services:
       OL_INTERNAL_SERVICE_SECRET_ENFORCED: "true"
       # browser login origin (the Hub SPA's authDomain) and the in-network realm for JWKS and admin calls
       AUTH_DOMAIN: ${PUBLIC_KEYCLOAK_URL}
-      HUB_IAM_URL: https://hub-enterprise-keycloak:8443/auth/realms/ol-hub
-      BACKOFFICE_IAM_URL: https://hub-enterprise-keycloak:8443/auth/realms/ol-hub
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443
+      HUB_IAM_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth/realms/ol-hub
+      BACKOFFICE_IAM_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth/realms/ol-hub
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}
       KEYCLOAK_MANAGEMENT_CLIENT_ID: hub-client
       # embedded gateway: an app's routes are on only while its <APP>_HOST is set
       OL_HUB_EMBEDDED_GATEWAY: "true"
-      KEYCLOAK_HOST: hub-enterprise-keycloak
-      KEYCLOAK_PORT: "8443"
+      KEYCLOAK_HOST: ${KEYCLOAK_GATEWAY_HOST:-hub-enterprise-keycloak}
+      KEYCLOAK_PORT: ${KEYCLOAK_GATEWAY_PORT:-8443}
       # secrets (secrets.env; generated once, never rotated in place)
       OL_HUB_ENCRYPT_SECRET: ${OL_HUB_ENCRYPT_SECRET}
       OL_HUB_PK_API_KEY_SIGN: ${OL_HUB_PK_API_KEY_SIGN}
@@ -228,9 +230,9 @@ services:
       MAIN_CLASS: io.ol.hub.enterprise.consumer.ConsumerMainVerticle
       OL_HUB_URL: ${PUBLIC_HUB_URL}
       AUTH_DOMAIN: ${PUBLIC_KEYCLOAK_URL}
-      HUB_IAM_URL: https://hub-enterprise-keycloak:8443/auth/realms/ol-hub
-      BACKOFFICE_IAM_URL: https://hub-enterprise-keycloak:8443/auth/realms/ol-hub
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443
+      HUB_IAM_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth/realms/ol-hub
+      BACKOFFICE_IAM_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth/realms/ol-hub
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}
       KEYCLOAK_MANAGEMENT_CLIENT_ID: hub-client
       AUTH_SERVICE_URL: http://ol-hub:8080/auth-service
       BACKOFFICE_SERVICE_URL: http://ol-hub:8080/backoffice
@@ -294,7 +296,7 @@ services:
       WORKING_MODE: HUB_INTEGRATION
       OL_TERMIQ_MIGRATE_ON_START: "true"
       OL_HUB_SERVER_PORT: "8094"
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443/auth
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
       KEYCLOAK_REALM_NAME: ol-hub
       KEYCLOAK_CLIENT_ID: hub-spa
       KEYCLOAK_TRUST_ALL_SSL: "true"
@@ -366,7 +368,7 @@ services:
       <<: *db-env
       OL_APPIQ_MIGRATE_ON_START: "true"
       HUB_IAM_URL: ${PUBLIC_KEYCLOAK_URL}/auth                       # browser-facing; issuer = <this>/realms/ol-hub
-      HUB_IAM_URL_INTERNAL: https://hub-enterprise-keycloak:8443/auth
+      HUB_IAM_URL_INTERNAL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
       OL_IAM_TLS_TRUST_ALL: "true"
       OL_HUB_URL: http://ol-hub:8080                                 # the gateway: /backend, /backoffice, /auth-service
       AUTH_SERVICE_URL: http://ol-hub:8080/auth-service
@@ -398,7 +400,7 @@ services:
       WORKING_MODE: HUB_INTEGRATION
       OL_POD_URL: http://ol-next:8080
       OL_HUB_BASE_URL: http://ol-hub:8080
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443/auth
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
       KEYCLOAK_ISSUER: ${PUBLIC_KEYCLOAK_URL}/auth/realms/ol-hub
       KEYCLOAK_REALM_NAME: ol-hub
       KEYCLOAK_CLIENT_ID: hub-spa
@@ -448,7 +450,7 @@ services:
       WORKING_MODE: HUB_INTEGRATION
       OL_OLSPEC_MIGRATE_ON_START: "true"
       APP_PORT: "3008"
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443/auth
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
       KEYCLOAK_REALM_NAME: ol-hub
       KEYCLOAK_CLIENT_ID: hub-spa
       KEYCLOAK_TRUST_ALL_SSL: "true"
@@ -549,7 +551,7 @@ services:
     environment:
       <<: *db-env
       PORT: "8090"
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443/auth
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
       KEYCLOAK_REALM_NAME: ol-hub
       KEYCLOAK_CLIENT_ID: hub-spa
       KEYCLOAK_TRUST_ALL_SSL: "true"
@@ -586,7 +588,7 @@ services:
     environment:
       <<: *db-env
       APP_PORT: "8091"
-      KEYCLOAK_BASE_URL: https://hub-enterprise-keycloak:8443/auth
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
       KEYCLOAK_REALM_NAME: ol-hub
       KEYCLOAK_CLIENT_ID: hub-spa
       KEYCLOAK_TRUST_ALL_SSL: "true"

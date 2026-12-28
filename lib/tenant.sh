@@ -139,15 +139,27 @@ tenant_license() {
   psql_c "SELECT coalesce(m.id::text,'none') || '|' || coalesce(to_char(m.expiration_date AT TIME ZONE 'UTC','YYYY-MM-DD'),'') FROM operational.tenant t LEFT JOIN operational.master_license m ON m.id = t.master_license_id WHERE t.id = '$(tenant_id_target)';" 2>/dev/null | sed -n 1p || true
 }
 
-curl_hub() {   # curl with the public host names resolved to this computer (no DNS needed)
-  curl -sk --max-time 60 \
-    --resolve "$HUB_HOST:$HTTPS_PORT:127.0.0.1" --resolve "$KEYCLOAK_HOST:$HTTPS_PORT:127.0.0.1" "$@"
+curl_hub() {   # curl to the Hub: its public name resolved to this computer (no DNS needed)
+  curl -sk --max-time 60 --resolve "$HUB_HOST:$HTTPS_PORT:127.0.0.1" "$@"
+}
+# curl to Keycloak. The bundled one is this computer too. Yours (KEYCLOAK_URL) is somewhere else, even when it has the
+# name the bundled one would get: passwords go there over the network, so its certificate is always checked.
+curl_kc() {
+  local revoke=""
+  if [ "${KC_MODE:-bundled}" != external ]; then
+    curl -sk --max-time 60 --resolve "$KEYCLOAK_HOST:$HTTPS_PORT:127.0.0.1" "$@"
+    return
+  fi
+  # Windows' own TLS (Git Bash's curl) refuses a private CA that publishes no revocation list. Like a browser, go on then.
+  case $(curl --version 2>/dev/null) in *[Ss]channel*) revoke=--ssl-revoke-best-effort ;; esac
+  if [ -n "$KC_CA_FILE" ]; then curl -sS --max-time 60 $revoke --cacert "$(native_file "$KC_CA_FILE")" "$@"
+  else curl -sS --max-time 60 $revoke "$@"; fi
 }
 
 # Admin token for user ol-hub (hub-spa password grant) -> stdout. Never printed by callers.
 admin_token() {
-  printf "%s" "$(secret HUB_ADMIN_PASSWORD)" | curl_hub -d grant_type=password -d client_id=hub-spa -d "username=$HUB_ADMIN_USER" \
-    --data-urlencode "password@-" "$PUBLIC_KEYCLOAK_URL/auth/realms/ol-hub/protocol/openid-connect/token" \
+  printf "%s" "$(secret HUB_ADMIN_PASSWORD)" | curl_kc -d grant_type=password -d client_id=hub-spa -d "username=$HUB_ADMIN_USER" \
+    --data-urlencode "password@-" "$PUBLIC_KEYCLOAK_URL/auth/realms/ol-hub/protocol/openid-connect/token" 2>/dev/null \
     | sed -n 's/.*"access_token" *: *"\([^"]*\)".*/\1/p' || true
 }
 
@@ -157,6 +169,10 @@ hub_put_as_admin() {   # hub_put_as_admin <path> <dir>
   for i in 1 2 3 4 5 6; do   # the admin role may take a moment to resolve right after the apps start
     tok=$(admin_token)
     if [ -z "$tok" ]; then
+      if [ "$KC_MANAGED" != true ]; then   # your own realm: its ol-hub user has a password only you know
+        warn "the installer cannot sign in as '$HUB_ADMIN_USER': your Keycloak has another password for it, no such user, or did not answer (see above)"
+        HUB_PUT_CODE=no-sign-in; return 0
+      fi
       [ "$i" -lt 6 ] && { info "  no sign-in token from $PUBLIC_KEYCLOAK_URL yet - retrying in 10s ($i/6)"; sleep 10; continue; }
       rm -rf "$2"; die "user '$HUB_ADMIN_USER' cannot sign in at $PUBLIC_KEYCLOAK_URL (./ol-hub-docker.sh sync-keycloak, then ./ol-hub-docker.sh activate-license)"
     fi
@@ -215,6 +231,11 @@ activate_master_license() {
   tmp=$(licence_tmp_dir)
   printf '{"license":"%s"}' "$LIC_JWT" > "$tmp/body.json"
   hub_put_as_admin "/backoffice/api/v1/tenants/$tid/license" "$tmp"
+  if [ "$HUB_PUT_CODE" = no-sign-in ]; then
+    rm -rf "$tmp"
+    warn "the licence is not active yet: sign in to $PUBLIC_HUB_URL as an administrator and activate $(basename "$MASTER_LICENSE_FILE") there"
+    return 0
+  fi
   if [ "${HUB_PUT_CODE#2}" = "$HUB_PUT_CODE" ]; then
     msg=$(hub_put_error "$tmp")
     rm -rf "$tmp"
@@ -301,6 +322,11 @@ store_edge_license() {
   tmp=$(licence_tmp_dir)
   printf '{"license":"%s"}' "$EDGE_LIC" > "$tmp/body.json"
   hub_put_as_admin "/backoffice/api/v1/tenants/$tid/edge-license" "$tmp"
+  if [ "$HUB_PUT_CODE" = no-sign-in ]; then
+    rm -rf "$tmp"
+    warn "the OL Edge licence is not stored yet: sign in to $PUBLIC_HUB_URL as an administrator and store it there"
+    return 0
+  fi
   if [ "${HUB_PUT_CODE#2}" = "$HUB_PUT_CODE" ]; then
     msg=$(hub_put_error "$tmp")
     rm -rf "$tmp"

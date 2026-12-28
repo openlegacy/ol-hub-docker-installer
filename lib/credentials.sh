@@ -20,13 +20,16 @@ OpenLegacy Hub - sign in here. Every app in the Hub uses this same sign-in.
     user      $HUB_ADMIN_USER
     password  $(secret HUB_ADMIN_PASSWORD)
 EOF
+      [ "$KC_MODE" = bundled ] || echo "              (only if the installer or $REALM_FILE made this user; else as set in your Keycloak)"
     ;;
-    keycloak) cat <<EOF
-Keycloak admin console - for administrators only (users, sign-in settings).
-    address   $PUBLIC_KEYCLOAK_URL/auth/admin
-    user      $(secret KEYCLOAK_ADMIN_USER)
-    password  $(secret KEYCLOAK_ADMIN_PASSWORD)
-EOF
+    keycloak)
+      echo "Keycloak admin console - for administrators only (users, sign-in settings)."
+      echo "    address   $PUBLIC_KEYCLOAK_URL/auth/admin"
+      if [ "$KC_MODE" != bundled ]; then echo "    user      your own Keycloak: its administrators, as before"
+      else
+        echo "    user      $(secret KEYCLOAK_ADMIN_USER)"
+        echo "    password  $(secret KEYCLOAK_ADMIN_PASSWORD)"
+      fi
     ;;
     coreiq) in_list ol-coreiq $SELECTED_APPS || return 0; cat <<EOF
 CoreIQ admin panel - sign in to the Hub first; the panel asks for this passkey.
