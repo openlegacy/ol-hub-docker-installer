@@ -430,6 +430,14 @@ pin_license_mode() {
   EDGE_LICENSE_ONLY=$now
 }
 
+# On Hub 4.0.4 and 4.0.5 CoreIQ asks the Hub for grants only with OL Integration installed, else it runs standalone
+# (coreiq_rbac). Compose recreates a CoreIQ that is installed already only when that changed its settings.
+coreiq_follow_integration() {
+  in_list ol-coreiq $SELECTED_APPS && in_list ol-coreiq $INSTALLED_APPS || return 0
+  compose_up --no-deps ol-coreiq
+  wait_answer ol-coreiq || warn "CoreIQ does not answer after its restart (./ol-hub-docker.sh logs ol-coreiq)"
+}
+
 do_add() {
   [ -n "$CMD_ARGS" ] || die "usage: ./ol-hub-docker.sh add <app> [<app>...]   (available: $APP_ORDER)"
   preflight
@@ -460,6 +468,7 @@ do_add() {
   start_apps "$new"
   section "Switching the apps on in the Hub"
   hub_switch "$SELECTED_APPS"
+  if in_list ol-integration $new; then coreiq_follow_integration; fi   # after the switch: the Hub answers it only now
   set_conf APPS "$SELECTED_APPS"
   if [ "$KC_MANAGED" != true ]; then    # an app with an address of its own may need one more redirect URI
     section "Keycloak check (nothing is changed there)"
@@ -504,6 +513,7 @@ do_remove() {
   confirm "Remove these apps?" || stop_here
   SELECTED_APPS=$keep
   prepare
+  if in_list ol-integration $gone; then coreiq_follow_integration; fi   # before the Hub stops answering it
   section "Switching the apps off in the Hub"
   hub_switch "$keep"
   section "Removing"
