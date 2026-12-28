@@ -201,6 +201,9 @@ prepare() {
   load_kv_file "$SECRETS_FILE"
   integration_rbac >/dev/null   # an unknown INTEGRATION_RBAC stops here, not inside write_env
   if in_list ol-integration ${SELECTED_APPS:-} ${INSTALLED_APPS:-} || in_list ol-coreiq ${SELECTED_APPS:-} ${INSTALLED_APPS:-}; then report_integration_rbac; fi
+  # before .env: after a "no" the next start must find everything as it was
+  db_from_settings
+  if [ "$CMD" = install ]; then keycloak_origin start; else keycloak_origin; keep_keycloak_image; fi
   write_env
   write_licence_env
   [ -f "$HUB_APPS_FILE" ] || write_hub_switches ""
@@ -340,7 +343,7 @@ do_install() {
     if [ -n "$(cid keycloak)" ]; then remove_containers keycloak; info "the Keycloak container is removed (its data stays in the database)"; fi
     keycloak_ready_or_stop
   else
-    keycloak_origin install
+    keycloak_record
     compose_up keycloak
     wait_healthy keycloak
     if [ "$KC_MODE" = existing ]; then
@@ -458,7 +461,6 @@ do_add() {
   section "Switching the apps on in the Hub"
   hub_switch "$SELECTED_APPS"
   set_conf APPS "$SELECTED_APPS"
-  keycloak_origin
   if [ "$KC_MANAGED" != true ]; then    # an app with an address of its own may need one more redirect URI
     section "Keycloak check (nothing is changed there)"
     keycloak_check || true
@@ -523,8 +525,7 @@ load_installed() {   # settings of an existing install, without questions
   finalize_config
   [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
   ensure_licence_env
-  load_kv_file "$SECRETS_FILE"
-  load_kv_file "$ENV_FILE"
+  load_env
   case $CMD in credentials|check-keycloak|sync-keycloak|keycloak-realm) keycloak_origin ;; esac
 }
 
@@ -627,6 +628,8 @@ do_credentials() {
 do_start() {
   load_installed
   section "Starting"
+  # .env says what starts, also when install.conf was changed since
+  case ${COMPOSE_FILE:-} in *external-keycloak*) ;; *) KC_MODE=bundled; keycloak_origin start; keycloak_record ;; esac
   compose_up
   wait_answer ol-hub || die "the Hub did not start (./ol-hub-docker.sh logs ol-hub)"
   local a; for a in $SELECTED_APPS; do wait_answer "$a" || true; done
@@ -668,7 +671,7 @@ do_activate_license() {
     warn "EDGE_LICENSE_ONLY is $EDGE_LICENSE_ONLY in $(basename "$CONF_FILE") but the install runs with $(installed_license_mode): run ./ol-hub-docker.sh to switch the Hub and OL-Integration"
   fi
   [ -z "$EDGE_LICENSE_FILE" ] || read_edge_license
-  load_kv_file "$SECRETS_FILE"; load_kv_file "$ENV_FILE"
+  load_env
   wait_answer ol-hub 60 || die "the Hub is not running - ./ol-hub-docker.sh start"
   spin "writing the tenant" seed_tenant || exit 1
   keycloak_origin
@@ -687,7 +690,7 @@ do_sync_keycloak() {
   load_installed
   if [ "$KC_MANAGED" != true ]; then
     section "Keycloak check"
-    keycloak_check || [ "$KC_MODE" != external ] || die "the Hub cannot work with this Keycloak yet"
+    keycloak_check || { [ "$KC_MODE" != external ] && [ ${#KC_MISSING[@]} -gt 0 ]; } || die "the Hub cannot work with this Keycloak yet"
     [ ${#KC_MISSING[@]} -gt 0 ] || return 0
     [ "$KC_MODE" != external ] || { info "This is your own Keycloak (KEYCLOAK_URL): the installer cannot change it"; return 0; }
     case ${KC_MISSING[0]} in "client hub-client cannot sign in"*) die "nothing was changed: the Hub needs that secret first" ;; esac
@@ -849,6 +852,7 @@ on_exit() {
   tty_restore    # the terminal as it was (typing shown again), also after an error or Ctrl+C
   for j in $(jobs -p); do kill "$j" 2>/dev/null || true; done   # a step still running with a spinner
   rm -f "$ROOT/generated/.spin.$$."* 2>/dev/null || true
+  rm -rf "$ROOT/generated/keycloak-$$" "$ROOT/generated/licence-$$" 2>/dev/null || true     # sign-in tokens
   [ "$rc" -eq 0 ] && return 0
   if [ "$rc" -eq 130 ]; then printf '\n%sStopped (Ctrl+C).%s Re-running ./ol-hub-docker.sh is safe.\n' "$C_YELLOW" "$C_RESET" >&2; return 0; fi
   case $CMD in install|add|remove|activate-license|create-tenant) ;; *) return 0 ;; esac

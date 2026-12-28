@@ -386,7 +386,7 @@ load_config() {
   : "${OL_DATAIQ_BATCH_HOST:=}" "${EXTRA_REDIRECT_URIS:=}"
   : "${HTTPS_PORT:=443}" "${HTTP_PORT:=80}" "${TLS_MODE:=selfsigned}" "${ACME_EMAIL:=}"
   : "${DB_HOST:=}" "${DB_PORT:=5432}" "${DB_NAME:=postgres}" "${DB_USER:=postgres}" "${DB_PASSWORD:=}"
-  : "${KEYCLOAK_URL:=}" "${KEYCLOAK_INTERNAL_URL:=}" "${KEYCLOAK_CLIENT_SECRET:=}" "${KEYCLOAK_MANAGE:=auto}"
+  : "${KEYCLOAK_URL:=}" "${KEYCLOAK_INTERNAL_URL:=}" "${KEYCLOAK_CLIENT_SECRET:=}" "${KEYCLOAK_MANAGE:=auto}" "${KEYCLOAK_CA:=}"
   [ -z "$given" ] || KEYCLOAK_CLIENT_SECRET=$given
   : "${MASTER_LICENSE_FILE:=}" "${EDGE_LICENSE_ONLY:=false}" "${EDGE_LICENSE_FILE:=}"
   : "${TENANT_ORGANIZATION:=OpenLegacy}" "${TENANT_CONTACT:=}" "${TENANT_ID:=}"

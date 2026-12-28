@@ -10,6 +10,7 @@ SECRETS_FILE="$ROOT/secrets.env"
 ENV_FILE="$ROOT/.env"
 HUB_APPS_FILE="$ROOT/generated/hub-apps.env"
 LICENCE_ENV_FILE="$ROOT/generated/ol-integration-licence.env"
+BUNDLED_DB_HOST=hub-enterprise-postgres      # the postgres service (docker-compose.yml)
 
 # KEY spec  (spec: @alnum:N | @hex:N bytes | @b64:N bytes | @pksign | a literal value)
 SECRET_SPECS="
@@ -183,6 +184,22 @@ compose_profiles() {
   printf '%s' "$p"
 }
 
+# The database that the settings name, for SQL before .env is written
+db_from_settings() {
+  OL_DB_NAME=$DB_NAME; OL_DB_USER=$DB_USER
+  if [ "$BUNDLED_DB" = true ]; then
+    OL_DB_HOST=$BUNDLED_DB_HOST; OL_DB_PORT=5432; OL_DB_PASSWORD=$(secret OL_DB_PASSWORD)
+  else
+    OL_DB_HOST=$DB_HOST; OL_DB_PORT=$DB_PORT; OL_DB_PASSWORD=$DB_PASSWORD
+  fi
+}
+# The settings of what is installed: .env, also when install.conf was changed since
+load_env() {
+  load_kv_file "$SECRETS_FILE"
+  load_kv_file "$ENV_FILE"
+  if [ "$OL_DB_HOST" = "$BUNDLED_DB_HOST" ]; then BUNDLED_DB=true; else BUNDLED_DB=false; fi
+}
+
 # .env: everything docker-compose.yml reads. Rewritten on every run; edit install.conf / images.conf instead.
 write_env() {
   local tmp="$ENV_FILE.tmp.$$" k
@@ -211,13 +228,8 @@ write_env() {
     kv APP_REDIRECT_URLS "$APP_REDIRECT_URLS"; kv APP_HOST_LABEL "$APP_HOST_LABEL"
     kv HTTPS_PORT "$HTTPS_PORT"; kv HTTP_PORT "$HTTP_PORT"; kv TLS_MODE "$TLS_MODE"; kv ACME_EMAIL "$ACME_EMAIL"
     echo "# database"
-    if [ "$BUNDLED_DB" = true ]; then
-      kv OL_DB_HOST hub-enterprise-postgres; kv OL_DB_PORT 5432
-    else
-      kv OL_DB_HOST "$DB_HOST"; kv OL_DB_PORT "$DB_PORT"
-    fi
-    kv OL_DB_NAME "$DB_NAME"; kv OL_DB_USER "$DB_USER"
-    if [ "$BUNDLED_DB" = true ]; then kv OL_DB_PASSWORD "$(secret OL_DB_PASSWORD)"; else kv OL_DB_PASSWORD "$DB_PASSWORD"; fi
+    db_from_settings
+    for k in OL_DB_HOST OL_DB_PORT OL_DB_NAME OL_DB_USER OL_DB_PASSWORD; do eval "kv $k \"\${$k}\""; done
     echo "# images"
     for k in $IMAGE_KEYS; do
       eval "[ -n \"\${$k:-}\" ]" || die "$k is not set (images.conf)"

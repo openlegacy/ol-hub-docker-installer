@@ -84,14 +84,23 @@ compose_up() {   # compose_up [up options] <services...>
 # In the bundled PostgreSQL container (local socket), or with an external DB in a throw-away container.
 # SQL is passed on stdin; extra psql arguments (e.g. -v name=value) are passed through.
 psql_stdin() {
+  local net=$NETWORK
   if [ "$BUNDLED_DB" = true ]; then
     dc exec -T postgres psql -v ON_ERROR_STOP=1 -U "$OL_DB_USER" -d "$OL_DB_NAME" -At "$@" | tr -d '\r'
   else
-    PGPASSWORD="$OL_DB_PASSWORD" docker run --rm -i --network "$NETWORK" -e PGPASSWORD "$IMAGE_POSTGRES" \
+    docker network inspect "$NETWORK" >/dev/null 2>&1 < /dev/null || net=bridge     # not made yet, or removed by uninstall
+    PGPASSWORD="$OL_DB_PASSWORD" docker run --rm -i --network "$net" -e PGPASSWORD "$IMAGE_POSTGRES" \
       psql -v ON_ERROR_STOP=1 -h "$OL_DB_HOST" -p "$OL_DB_PORT" -U "$OL_DB_USER" -d "$OL_DB_NAME" -At "$@" | tr -d '\r'
   fi
 }
 psql_c() { printf '%s\n' "$1" | psql_stdin; }
+
+# psql comes from this image; it may be needed before the images are downloaded
+need_postgres_image() {
+  docker image inspect "$IMAGE_POSTGRES" >/dev/null 2>&1 && return 0
+  spin "downloading $IMAGE_POSTGRES" docker pull -q "$IMAGE_POSTGRES" >/dev/null 2>&1 || pull_anonymous "$IMAGE_POSTGRES" >/dev/null \
+    || die "could not download $IMAGE_POSTGRES, which is needed to look into the database"
+}
 
 db_prepare() {
   # Keycloak keeps its tables in its own schema and starts before the Hub: make sure the schema exists

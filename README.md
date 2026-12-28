@@ -373,6 +373,7 @@ The installer creates `install.conf` on the first run (template: `install.conf.e
 | `KEYCLOAK_URL` | bundled Keycloak | the address of your own Keycloak, ending in `/auth`: see [Your own Keycloak](#your-own-keycloak) |
 | `KEYCLOAK_CLIENT_SECRET` | generated | the secret of client `hub-client` in your own realm `ol-hub`; needed once, kept in `secrets.env` |
 | `KEYCLOAK_INTERNAL_URL` | `KEYCLOAK_URL` | only when the containers reach your Keycloak at another address |
+| `KEYCLOAK_CA` | none | with `KEYCLOAK_URL`: the CA certificate (PEM file) that signed your Keycloak's certificate, when this computer does not trust it yet |
 | `KEYCLOAK_MANAGE` | `auto` | `auto`: the installer changes only a realm it made itself. `true`: it adds missing settings to yours too. `false`: never |
 | `PULL_IMAGES` | `true` | `false`: use images already on the computer (offline installs, see [Upgrading](#upgrading)) |
 | `WAIT_TIMEOUT` | `900` | seconds to wait for each component; raise it on slow computers |
@@ -389,7 +390,11 @@ Hub misses, with the fix. There are two ways to use yours:
 | The installer's own Keycloak | not started | runs on your tables: stop yours first |
 | Realm `ol-hub` | yours, only read | yours, only read. `./ol-hub-docker.sh sync-keycloak` offers to add what is missing, and asks first |
 | No realm `ol-hub` there | the installer writes a realm file for you to import | asks before it lets Keycloak create one |
-| Another Keycloak version | yours stays as it is (tested with Keycloak 26.8) | asks before an older version's tables are migrated; stops at a newer version |
+| Another Keycloak version | yours stays as it is (tested with Keycloak 26.8) | asks before an older version's tables are migrated, also later when `IMAGE_KEYCLOAK` changes and when the installer made realm `ol-hub` there; stops at a newer version |
+
+`install` and `start` ask before Keycloak starts on your tables. After a "no" nothing has changed: the settings of the
+installation (`.env`) are as before, and `./ol-hub-docker.sh start` starts what ran before. `add` and `remove` keep the Keycloak
+version that runs on your tables.
 
 **With `KEYCLOAK_URL`:**
 
@@ -397,6 +402,10 @@ Hub misses, with the fix. There are two ways to use yours:
    needs `KC_HTTP_RELATIVE_PATH=/auth`, or a proxy that publishes it under `/auth`.
 2. Set `KEYCLOAK_URL` in `install.conf`. Your Keycloak must be reachable from this computer and from Docker; if the
    containers need another address, set `KEYCLOAK_INTERNAL_URL` too.
+   The installer sends passwords there, so it checks the certificate: it must name the host of `KEYCLOAK_URL` and come from an
+   authority this computer trusts. For a private CA, put its certificate (PEM) in a file and set
+   `KEYCLOAK_CA=./certs/keycloak-ca.pem`. This is only for the installer: the Hub and the apps accept any certificate of
+   Keycloak, with or without `KEYCLOAK_CA`.
 3. **No realm `ol-hub` yet:** the installer writes `generated/realm-ol-hub.json` (also: `./ol-hub-docker.sh keycloak-realm`). In your
    Keycloak: *Realm drop-down > Create realm*, select the file, *Create*. It holds the clients, the roles and the administrator
    `ol-hub`, with this installation's addresses and secrets. Delete the file afterwards.
@@ -405,14 +414,14 @@ Hub misses, with the fix. There are two ways to use yours:
 4. Run `./ol-hub-docker.sh` again. It goes on when the realm answers and the secret is right. Everything else it lists with the fix.
 
 Check at any time, for example after adding an app: `./ol-hub-docker.sh check-keycloak`. It signs in only as the Hub's own client and
-changes nothing. It looks at:
+changes nothing. What it could not look at, it names as "could not check", with the place to look yourself. It looks at:
 
 | Setting | Why |
 |---|---|
 | `hub-client`: secret, service account | the Hub reads and manages users with it |
 | `hub-client`: scope `kc-admin-api` | Keycloak 26.8 refuses administration calls without it (Team page, change password) |
 | `hub-spa`: Valid redirect URIs for the Hub and each app with its own address | without it, sign-in ends with "Invalid parameter: redirect_uri" |
-| `hub-spa`: mapper for `ol-tenantId` | puts the tenant into the token |
+| `hub-spa`: mapper for `ol-tenantId` | puts the tenant into the token (to look, `hub-client` needs the role `view-clients`) |
 | Unmanaged attributes: Enabled | or Keycloak drops the users' `ol-tenantId` |
 | User id `9a780e8b-ba98-4f0c-8424-4e4cc27b1f67` with `ol-tenantId` | the built-in administrator of the Hub |
 
@@ -420,8 +429,9 @@ changes nothing. It looks at:
 `true`: your clear yes; it adds missing settings on every run and lets Keycloak migrate older tables. It needs an administrator
 of your Keycloak in `secrets.env` (`KEYCLOAK_ADMIN_USER`, `KEYCLOAK_ADMIN_PASSWORD`). `false`: never, not even its own realm. `-y` is not a yes to changing your Keycloak.
 
-An installation made by an earlier version of this installer counts as the installer's own realm. If it runs on a database that
-held your Keycloak before, set `KEYCLOAK_MANAGE=false`.
+An installation made by an earlier version of this installer counts as the installer's own realm, as long as its Keycloak
+container is there and ran on the same database (`DB_HOST`, `DB_PORT`, `DB_NAME`). If that database held your Keycloak before,
+set `KEYCLOAK_MANAGE=false`. For any other database the installer looks into it first.
 
 The sign-in page of a Keycloak at `KEYCLOAK_URL` is its own: the OpenLegacy theme is only in the OpenLegacy Keycloak.
 
@@ -602,6 +612,7 @@ Re-running `./ol-hub-docker.sh` is always safe and repairs most problems.
 | `Docker has an expired login for public.ecr.aws` | An old `docker login public.ecr.aws` expired; Docker then refuses even public images. The installer downloads them without that login and carries on. To fix it for good: `docker logout public.ecr.aws`. |
 | The browser says "Your connection is not private" | Expected with the self-signed certificate: `./ol-hub-docker.sh trust-certificate`, or continue past the warning ([Certificates](#certificates)). |
 | The address does not open at all | `localhost`: use Chrome, Edge or Firefox. Another computer: its DNS (or hosts file) must point the names at this computer, and the firewall must allow port 443. |
+| `this computer does not trust the certificate of https://...` | Your own Keycloak (`KEYCLOAK_URL`) has a certificate from a private CA, for another host name, or out of date. The message ends with the reason. Private CA: set `KEYCLOAK_CA` ([Your own Keycloak](#your-own-keycloak)). |
 | Sign-in error "Invalid parameter: redirect_uri" | The page's address is not allowed: run `./ol-hub-docker.sh sync-keycloak` (after changing addresses), or add it to `EXTRA_REDIRECT_URIS`. In [your own Keycloak](#your-own-keycloak), `check-keycloak` names the address to add. |
 | OL Terminal / OL Code area stays empty in the Hub | The browser does not trust their address yet: `./ol-hub-docker.sh trust-certificate`, or open that app's address once and accept the warning. |
 | An app answers 401 although you are signed in | Wrong addresses after a change: run `./ol-hub-docker.sh` again (it re-applies everything), then sign out and in. |
