@@ -3,8 +3,8 @@
 # every run), generated/hub-apps.env (the Hub's per-app switches) and generated/ol-integration-licence.env.
 #
 # Secrets are generated once and only ever added: rotating an encryption key in place makes the data stored
-# with it unreadable. A re-run only adds keys that are missing. Every secret is generated up front (also for
-# apps that are not installed), so docker compose never meets an empty variable.
+# with it unreadable. A re-run only adds keys that are missing (one exception: repair_dataiq_key). Every secret is
+# generated up front (also for apps that are not installed), so docker compose never meets an empty variable.
 
 SECRETS_FILE="$ROOT/secrets.env"
 ENV_FILE="$ROOT/.env"
@@ -12,7 +12,7 @@ HUB_APPS_FILE="$ROOT/generated/hub-apps.env"
 LICENCE_ENV_FILE="$ROOT/generated/ol-integration-licence.env"
 BUNDLED_DB_HOST=hub-enterprise-postgres      # the postgres service (docker-compose.yml)
 
-# KEY spec  (spec: @alnum:N | @hex:N bytes | @b64:N bytes | @pksign | a literal value)
+# KEY spec  (spec: @alnum:N | @hex:N bytes | @b64url:N bytes | @pksign | a literal value)
 SECRET_SPECS="
 OL_DB_PASSWORD @alnum:24
 KEYCLOAK_ADMIN_USER admin
@@ -37,7 +37,7 @@ COREIQ_CREDENTIAL_ENCRYPTION_KEY @hex:32
 ATOMIQ_ADMIN_PASSKEY @alnum:32
 ATOMIQ_SETTINGS_ENCRYPTION_KEY @hex:32
 ATOMIQ_CREDENTIAL_ENCRYPTION_KEY @hex:32
-DATAIQ_DB_ENCRYPTION_SECRET @b64:32
+DATAIQ_DB_ENCRYPTION_SECRET @b64url:32
 DATAIQ_BATCH_API_KEY @hex:24
 "
 
@@ -51,7 +51,7 @@ gen_alnum() {
   printf '%s' "${out:0:$1}"
 }
 gen_hex() { head -c "$1" /dev/urandom | od -An -tx1 -v | tr -d ' \n'; }
-gen_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
+gen_b64url() { head -c "$1" /dev/urandom | base64 | tr -d '\n' | tr '+/' '-_'; }   # base64url, padded
 # Hub API-key signing key, in the format the Hub reads: "{base64}" + base64(PKCS#8 PEM, RSA 2048)
 gen_pk_sign() {
   local pem=""
@@ -66,16 +66,30 @@ gen_pk_sign() {
   printf '{base64}%s' "$(printf '%s\n' "$pem" | base64 | tr -d '\n')"
 }
 
+# DataIQ decodes its key as base64url (ol-common AesEncryption). Earlier installers stored plain base64, and a key
+# holding '+' or '/' failed every encrypt and decrypt ("Password encryption failed"). Rewriting those two characters
+# keeps the same 32 key bytes, so nothing already stored is lost. Returns 1 when there is nothing to repair.
+repair_dataiq_key() {
+  local tmp="$SECRETS_FILE.tmp.$$"
+  grep -q '^DATAIQ_DB_ENCRYPTION_SECRET=.*[+/]' "$SECRETS_FILE" || return 1
+  ( umask 077
+    awk 'index($0, "DATAIQ_DB_ENCRYPTION_SECRET=") == 1 { gsub(/[+]/, "-"); gsub("/", "_") } { print }' \
+      "$SECRETS_FILE" > "$tmp" ) && mv "$tmp" "$SECRETS_FILE" || { rm -f "$tmp"; die "could not rewrite $SECRETS_FILE"; }
+  ok "secrets.env: DATAIQ_DB_ENCRYPTION_SECRET rewritten as base64url (same key)"
+}
+
 ensure_secrets() {
-  local added=0 key spec val prefix
+  local added=0 repaired=0 key spec val prefix
   if [ ! -f "$SECRETS_FILE" ]; then
     cat > "$SECRETS_FILE" <<'EOF'
-# OpenLegacy Hub - secrets. Generated once by ol-hub-docker.sh; values are only ever added, never changed.
+# OpenLegacy Hub - secrets. Generated once by ol-hub-docker.sh; values are only ever added, never changed
+# (one exception: a DataIQ key in the wrong format is rewritten, as the same key).
 # KEEP THIS FILE and back it up together with the data volumes: the encryption keys below are needed to read
 # the data. To change a password, change it here AND in the component (Keycloak console, ...), then re-run.
 EOF
   fi
   chmod 600 "$SECRETS_FILE" 2>/dev/null || true
+  if repair_dataiq_key; then repaired=1; fi
   while read -r key spec; do
     [ -n "$key" ] || continue
     grep -q "^$key=" "$SECRETS_FILE" && continue
@@ -84,7 +98,7 @@ EOF
     case $spec in
       @alnum:*) val=$(gen_alnum "${spec#@alnum:}") ;;
       @hex:*)   val=$(gen_hex "${spec#@hex:}") ;;
-      @b64:*)   val=$(gen_b64 "${spec#@b64:}") ;;
+      @b64url:*) val=$(gen_b64url "${spec#@b64url:}") ;;
       @pksign)  val=$(gen_pk_sign) ;;
       *)        val=$spec ;;
     esac
@@ -101,7 +115,8 @@ EOF
     ok "secrets.env: the KEYCLOAK_CLIENT_SECRET you gave"
   fi
   load_kv_file "$SECRETS_FILE"
-  if [ "$added" -gt 0 ]; then ok "secrets.env: $added value(s) generated"; else info "secrets.env exists - unchanged"; fi
+  if [ "$added" -gt 0 ]; then ok "secrets.env: $added value(s) generated"
+  elif [ "$repaired" -eq 0 ]; then info "secrets.env exists - unchanged"; fi
 }
 
 # Change one value in secrets.env: only for values that are not generated here (your Keycloak's client secret, a record)
