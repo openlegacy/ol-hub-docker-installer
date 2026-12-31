@@ -17,9 +17,9 @@ APPS_DOMAIN=localhost
 
 # --- Apps -----------------------------------------------------------------------------------------------
 # Optional apps, space separated. PostgreSQL, Keycloak and the Hub are always installed.
-# Available: ol-integration ol-termiq ol-dataiq ol-dataiq-batch ol-appiq ol-next ol-spec ol-code ol-terminal
+# Available: ol-integration ol-termiq ol-dataiq ol-dataiq-batch ol-next ol-spec ol-code ol-terminal
 #            ol-coreiq ol-atomiq
-# The apps they need are added automatically (ol-termiq, ol-dataiq, ol-appiq -> ol-integration;
+# The apps they need are added automatically (ol-termiq, ol-dataiq -> ol-integration;
 # ol-dataiq -> ol-dataiq-batch). Apps already installed stay installed: use ./ol-hub-docker.sh remove <app>.
 APPS=""
 

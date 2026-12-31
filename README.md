@@ -10,7 +10,7 @@ You answer four questions; the installer does the rest, in the right order, and 
 | OpenLegacy Hub 4.0.0 | the Hub and its built-in gateway to the apps |
 | HTTPS proxy (Caddy) | gives every component its own `https://` address |
 
-Optional apps: OL Integration, TermIQ, DataIQ (with DataIQ batch), AppIQ, OL Next, OL Spec, OL Code,
+Optional apps: OL Integration, TermIQ, DataIQ (with DataIQ batch), OL Next, OL Spec, OL Code,
 OL Terminal, CoreIQ, AtomIQ.
 
 Contents: [Before you start](#before-you-start) · [Install](#install) · [Sign in](#sign-in) ·
@@ -123,7 +123,6 @@ The app list looks like this (here OL Integration, DataIQ, DataIQ batch and Core
        [ ] TermIQ           needs OL Integration
      > [x] DataIQ           needs OL Integration, DataIQ batch
        [x] DataIQ batch
-       [ ] AppIQ            needs OL Integration
        [ ] OL Next
        ...
        [x] CoreIQ
@@ -243,7 +242,7 @@ containers by itself; a part that comes up before the one it needs retries until
 | 4 | OL Integration (several apps call it) | the Hub |
 | 5 | TermIQ | OL Integration |
 | 6 | DataIQ and DataIQ batch, together | TermIQ |
-| 7 | AppIQ, then OL Next, OL Spec, OL Code, OL Terminal, CoreIQ, AtomIQ — one after the other | the app before it |
+| 7 | OL Next, OL Spec, OL Code, OL Terminal, CoreIQ, AtomIQ — one after the other | the app before it |
 | 8 | The Hub switches every app on | all apps answer |
 
 Only the apps you chose start; the others are skipped.
@@ -258,7 +257,6 @@ is a page of its own, `https://ol-hub.<domain>/<app>`. Each app also has a short
 | TermIQ | `https://ol-hub.<domain>/ol-termiq` | `https://ol-termiq.<domain>` | needs OL Integration |
 | DataIQ | `https://ol-hub.<domain>/ol-dataiq` | `https://ol-dataiq.<domain>` | needs OL Integration, DataIQ batch |
 | DataIQ batch | – | `https://ol-dataiq-batch.<domain>` | DataIQ's "View job" links open it |
-| AppIQ | `https://ol-hub.<domain>/ol-appiq` | `https://ol-appiq.<domain>` | needs OL Integration |
 | OL Next | `https://ol-hub.<domain>/ol-next` | `https://ol-next.<domain>` | |
 | OL Spec | `https://ol-hub.<domain>/ol-spec` | `https://ol-spec.<domain>` | |
 | OL Code | `https://ol-hub.<domain>/ol-code` | `https://ol-code.<domain>` | the short address is OL Code's own page |
@@ -447,7 +445,7 @@ The sign-in page of a Keycloak at `KEYCLOAK_URL` is its own: the OpenLegacy them
 | 3. Proxy, PostgreSQL | the HTTPS proxy starts; PostgreSQL starts and gets the schema `keycloak` |
 | 4. Keycloak | imports realm `ol-hub` on its first start (`config/keycloak/realm-ol-hub.json`). [Your own](#your-own-keycloak): checked, not changed |
 | 5. Hub | `ol-hub-migrate` runs the Hub's database migration, then the Hub starts. The installer writes the ACTIVE tenant row and, in Keycloak, the admin user `ol-hub` (fixed id `9a780e8b-…`, the admin the Hub and OL Integration create) with its tenant and role. It also adds every address to the `hub-spa` redirect URIs (in [your own Keycloak](#your-own-keycloak) it only lists what is missing). Then it activates the master licence through the Hub (`PUT /backoffice/api/v1/tenants/<id>/license`, as the Hub's licence screen does). A refused licence stops here, before the apps. |
-| 6. Apps | One after the other: OL Integration first, then TermIQ, DataIQ with DataIQ batch, AppIQ and the rest; each one answers before the next starts. Each app is switched on in the Hub (`generated/hub-apps.env`, from `config/hub/apps/<app>.env`) **only once it answers**: a switch without a running app stops the Hub page from loading. |
+| 6. Apps | One after the other: OL Integration first, then TermIQ, DataIQ with DataIQ batch, and the rest; each one answers before the next starts. Each app is switched on in the Hub (`generated/hub-apps.env`, from `config/hub/apps/<app>.env`) **only once it answers**: a switch without a running app stops the Hub page from loading. |
 | End | offers to trust the certificate on this computer and to open the Hub in the browser |
 
 Re-running is always safe: secrets are never overwritten, existing data is kept, and installed apps stay
@@ -466,7 +464,6 @@ installed. After the install, plain `docker compose` commands work in this folde
 | `ol-termiq` | 8094 | `/health` | `/remotes/termiq` | – |
 | `ol-dataiq` | 9092 | `/health` | `/remotes/dataiq` | `ol-dataiq-data` (encryption key, JDBC drivers) |
 | `ol-dataiq-batch` | 8089 | `/actuator/health` | – | – |
-| `ol-appiq` | 8095 | `/health` | `/remotes/appiq` | – |
 | `ol-next` | 8080 | `/api` | `/remotes/ol-next` | `ol-next-data`, `ol-next-cache` |
 | `ol-spec` | 3008 | `/health` | `/remotes/olspec` | `ol-spec-data` (master.key), `ol-spec-cache` |
 | `ol-code` | 9091 | `/health` | `/remotes/olcode` | `ol-code-data` (home folder) |
@@ -476,7 +473,7 @@ installed. After the install, plain `docker compose` commands work in this folde
 
 - Containers call each other on these ports (`http://ol-hub:8080`, `https://hub-enterprise-keycloak:8443/auth`).
   They also answer to the names the images expect by default (`hub-enterprise-postgres`,
-  `hub-enterprise-keycloak`, `dataiq-service`, `dataiq-batch`, `appiq`, `olspec`, `coreiq`, `atomiq`).
+  `hub-enterprise-keycloak`, `dataiq-service`, `dataiq-batch`, `olspec`, `coreiq`, `atomiq`).
 - The public addresses point at the proxy inside Docker too (network aliases), so the apps reach Keycloak and
   the Hub on their public URLs, exactly as the browser does. With `APPS_DOMAIN=localhost` the apps' HTTP client
   treats `*.localhost` as the container itself, so `docker-compose.localhost.yml` (switched on automatically

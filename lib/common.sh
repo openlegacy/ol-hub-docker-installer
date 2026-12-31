@@ -184,14 +184,14 @@ NETWORK=ol-hub-net        # compose network name
 
 # Install order. The apps start one after the other in this order (each must answer before the next one
 # starts), OL Integration first because several apps call it. DataIQ and its batch worker start together.
-APP_ORDER="ol-integration ol-termiq ol-dataiq ol-dataiq-batch ol-appiq ol-next ol-spec ol-code ol-terminal ol-coreiq ol-atomiq"
+APP_ORDER="ol-integration ol-termiq ol-dataiq ol-dataiq-batch ol-next ol-spec ol-code ol-terminal ol-coreiq ol-atomiq"
 START_TOGETHER="ol-dataiq ol-dataiq-batch"
 # Apps the Hub switches on in its shell / gateway (config/hub/apps/<app>.env). Inside the Hub each one is a
 # page of its own: https://ol-hub.<domain>/<app>, e.g. /ol-termiq.
-APPS_IN_HUB="ol-integration ol-termiq ol-dataiq ol-appiq ol-next ol-spec ol-code ol-terminal ol-coreiq ol-atomiq"
+APPS_IN_HUB="ol-integration ol-termiq ol-dataiq ol-next ol-spec ol-code ol-terminal ol-coreiq ol-atomiq"
 # Apps without an address of their own get one that leads to their Hub page: https://ol-termiq.<domain>
 # -> https://ol-hub.<domain>/ol-termiq (OL Code, OL Terminal and DataIQ batch have real addresses of their own)
-APPS_REDIRECTED="ol-integration ol-termiq ol-dataiq ol-appiq ol-next ol-spec ol-coreiq ol-atomiq"
+APPS_REDIRECTED="ol-integration ol-termiq ol-dataiq ol-next ol-spec ol-coreiq ol-atomiq"
 
 # NAME = the name people know (name_of, no subshell); app_name prints it
 name_of() {
@@ -204,7 +204,6 @@ name_of() {
     ol-dataiq-batch) NAME="DataIQ batch" ;;
     ol-termiq)       NAME="TermIQ" ;;
     ol-dataiq)       NAME="DataIQ" ;;
-    ol-appiq)        NAME="AppIQ" ;;
     ol-next)         NAME="OL Next" ;;
     ol-spec)         NAME="OL Spec" ;;
     ol-code)         NAME="OL Code" ;;
@@ -222,7 +221,7 @@ app_names() { app_names_v "$1"; printf '%s' "$NAMES"; }
 # Every app on its own row, [x] for the ones that will be installed, with a line that says so:
 #      Apps   ([x] = will be installed)
 #        [x] OL Integration
-#        [ ] AppIQ
+#        [ ] OL Next
 app_checklist() {   # app_checklist "<chosen apps>"
   local a mark
   # Plain text only: no colour codes next to the marks, so every terminal shows them the same way
@@ -237,7 +236,7 @@ app_checklist() {   # app_checklist "<chosen apps>"
 # The apps an app needs: DEPS (deps_of, no subshell) or printed (app_deps)
 deps_of() {
   case $1 in
-    ol-termiq|ol-appiq) DEPS="ol-integration" ;;
+    ol-termiq) DEPS="ol-integration" ;;
     ol-dataiq)          DEPS="ol-integration ol-dataiq-batch" ;;
     *)                  DEPS="" ;;
   esac
@@ -250,7 +249,7 @@ core_mem_mb() { if [ "${KC_MODE:-bundled}" = external ]; then echo $(( 64 + 512 
 app_mem_mb() {
   case $1 in
     ol-integration|ol-dataiq) echo 1024 ;;
-    ol-termiq|ol-appiq|ol-next|ol-spec|ol-code) echo 768 ;;
+    ol-termiq|ol-next|ol-spec|ol-code) echo 768 ;;
     *) echo 512 ;;
   esac
 }
@@ -267,7 +266,6 @@ probe_url() {
     ol-dataiq-batch) echo "http://ol-dataiq-batch:8089/actuator/health" ;;
     ol-termiq)       echo "http://ol-termiq:8094/health" ;;
     ol-dataiq)       echo "http://ol-dataiq:9092/health" ;;
-    ol-appiq)        echo "http://ol-appiq:8095/health" ;;
     ol-next)         echo "http://ol-next:8080/api" ;;
     ol-spec)         echo "http://ol-spec:3008/health" ;;
     ol-code)         echo "http://ol-code:9091/health" ;;
@@ -282,7 +280,6 @@ hub_remote_path() {
   case $1 in
     ol-termiq)   echo /remotes/termiq/remoteEntry.json ;;
     ol-dataiq)   echo /remotes/dataiq/remoteEntry.json ;;
-    ol-appiq)    echo /remotes/appiq/remoteEntry.json ;;
     ol-next)     echo /remotes/ol-next/remoteEntry.json ;;
     ol-spec)     echo /remotes/olspec/remoteEntry.json ;;
     ol-code)     echo /remotes/olcode/remoteEntry.json ;;
@@ -307,7 +304,7 @@ app_has_volumes() { [ -n "$(app_volumes "$1")" ]; }
 canonical_app() {
   case $1 in
     termiq) echo ol-termiq ;; dataiq) echo ol-dataiq ;; dataiq-batch) echo ol-dataiq-batch ;;
-    appiq) echo ol-appiq ;; coreiq) echo ol-coreiq ;; atomiq) echo ol-atomiq ;;
+    coreiq) echo ol-coreiq ;; atomiq) echo ol-atomiq ;;
     olspec) echo ol-spec ;; *) echo "$1" ;;
   esac
 }

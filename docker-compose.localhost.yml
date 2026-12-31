@@ -20,7 +20,6 @@ services:
   ol-dataiq-batch: {extra_hosts: *localhost-names}
   ol-termiq:       {extra_hosts: *localhost-names}
   ol-dataiq:       {extra_hosts: *localhost-names}
-  ol-appiq:        {extra_hosts: *localhost-names}
   ol-next:         {extra_hosts: *localhost-names}
   ol-spec:         {extra_hosts: *localhost-names}
   ol-code:         {extra_hosts: *localhost-names}

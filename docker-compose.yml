@@ -219,7 +219,7 @@ services:
   ol-integration:
     <<: *common
     image: ${IMAGE_OL_INTEGRATION}
-    profiles: [ol-integration, ol-termiq, ol-dataiq, ol-appiq]
+    profiles: [ol-integration, ol-termiq, ol-dataiq]
     depends_on: *after-hub
     # EDGE_LICENSE_ONLY's half for OL-Integration (empty when off)
     env_file:
@@ -354,30 +354,6 @@ services:
     networks:
       default:
         aliases: [dataiq-service]
-
-  # AppIQ. Hub remote /remotes/appiq + /appiq. Needs ol-integration.
-  # Do not set HUB_API_KEY (403 on every /api), OL_PROFILE, WORKING_MODE or KEYCLOAK_* (boot error next to HUB_IAM_URL).
-  ol-appiq:
-    <<: *common
-    image: ${IMAGE_OL_APPIQ}
-    profiles: [ol-appiq]
-    depends_on:
-      <<: *after-hub
-      ol-integration: {condition: service_started}
-    environment:
-      <<: *db-env
-      OL_APPIQ_MIGRATE_ON_START: "true"
-      HUB_IAM_URL: ${PUBLIC_KEYCLOAK_URL}/auth                       # browser-facing; issuer = <this>/realms/ol-hub
-      HUB_IAM_URL_INTERNAL: ${KEYCLOAK_INTERNAL_ORIGIN:-https://hub-enterprise-keycloak:8443}/auth
-      OL_IAM_TLS_TRUST_ALL: "true"
-      OL_HUB_URL: http://ol-hub:8080                                 # the gateway: /backend, /backoffice, /auth-service
-      AUTH_SERVICE_URL: http://ol-hub:8080/auth-service
-      BACKEND_CORS_ORIGINS: "*"
-      JAVA_OPTS: -Xmx1280m -Xms256m
-    mem_limit: 2g
-    networks:
-      default:
-        aliases: [appiq]
 
   # OL-Next. Hub remote /remotes/ol-next + /ol-next-backend.
   # The image defaults OL_DB_TYPE=h2 and needs OL_DB_URL for PostgreSQL. HOME is not writable: OL_DATA_DIR.
