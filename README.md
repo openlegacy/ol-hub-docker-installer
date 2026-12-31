@@ -110,19 +110,19 @@ The installer asks four questions. Press **Enter** to accept the suggestion in [
 |---|---|
 | **1. Domain** | `localhost` if only this computer will open the Hub (simplest). The computer's IP address (for example `192.168.1.20`) if other computers should open it too. Or your company domain — see [Choosing the address](#choosing-the-address). |
 | **2. Licence file** | Press Enter if the licence file is in this folder; otherwise type its path (or drag the file into the window). The installer checks the file and asks again if it is not a valid master licence. |
-| **3. Apps** | A list of every app, one per row; `[x]` means *will be installed*. All apps start marked. Move with the **↑ ↓** arrow keys, press **Space** to mark or unmark the app at the `>`, **A** to mark all, **N** to mark none, and **Enter** when the list is right — exactly the marked apps are installed (see below). You can add or remove apps later. |
+| **3. Apps** | A list of every app, one per row; `[x]` means *will be installed*. All apps start marked. Move with the **↑ ↓** arrow keys, press **Space** or **X** to mark or unmark the app at the `>`, **A** to mark all, **N** to mark none, and **Enter** when the list is right — exactly the marked apps are installed (see below). You can add or remove apps later. |
 | **4. Organization** | Your company name. |
 
 The app list looks like this (here OL Integration, DataIQ, DataIQ batch and CoreIQ are marked):
 
 ```
      [x] = will be installed
-     ↑ ↓ move    Space mark / unmark    A all    N none    Enter done
+     ↑ ↓ move    Space or X mark / unmark    A all    N none    Enter done
 
        [x] OL Integration
-       [ ] TermIQ           needs OL Integration
-     > [x] DataIQ           needs OL Integration, DataIQ batch
-       [x] DataIQ batch
+       [ ] TermIQ
+     > [x] DataIQ
+       [x] DataIQ batch     needs DataIQ
        [ ] OL Next
        ...
        [x] CoreIQ
@@ -130,8 +130,11 @@ The app list looks like this (here OL Integration, DataIQ, DataIQ batch and Core
      4 apps will be installed
 ```
 
-Some apps need others: marking DataIQ also marks OL Integration and DataIQ batch, and unmarking OL Integration
-also unmarks the apps that need it. The last line always says how many apps will be installed.
+Every app works alone, except DataIQ batch: marking it also marks DataIQ, and unmarking DataIQ also unmarks it.
+TermIQ and DataIQ use OL Integration when it is installed: without it, DataIQ keeps its connections itself and hides
+modules, projects and assets, and TermIQ cannot create projects in OL Integration. DataIQ has one list of connections at a
+time: with OL Integration it shows the ones of OL Integration, and connections made in DataIQ before are kept, but not
+shown. The last line always says how many apps will be installed.
 
 Nothing is saved until all four questions are answered: if you stop half-way (Ctrl+C or closing the window),
 the next run asks everything again.
@@ -254,9 +257,9 @@ is a page of its own, `https://ol-hub.<domain>/<app>`. Each app also has a short
 |---|---|---|---|
 | OpenLegacy Hub | `https://ol-hub.<domain>` | – | sign in here |
 | OL Integration | `https://ol-hub.<domain>/ol-integration` | `https://ol-integration.<domain>` | |
-| TermIQ | `https://ol-hub.<domain>/ol-termiq` | `https://ol-termiq.<domain>` | needs OL Integration |
-| DataIQ | `https://ol-hub.<domain>/ol-dataiq` | `https://ol-dataiq.<domain>` | needs OL Integration, DataIQ batch |
-| DataIQ batch | – | `https://ol-dataiq-batch.<domain>` | DataIQ's "View job" links open it |
+| TermIQ | `https://ol-hub.<domain>/ol-termiq` | `https://ol-termiq.<domain>` | |
+| DataIQ | `https://ol-hub.<domain>/ol-dataiq` | `https://ol-dataiq.<domain>` | |
+| DataIQ batch | – | `https://ol-dataiq-batch.<domain>` | needs DataIQ, whose "View job" links open it |
 | OL Next | `https://ol-hub.<domain>/ol-next` | `https://ol-next.<domain>` | |
 | OL Spec | `https://ol-hub.<domain>/ol-spec` | `https://ol-spec.<domain>` | |
 | OL Code | `https://ol-hub.<domain>/ol-code` | `https://ol-code.<domain>` | the short address is OL Code's own page |
@@ -266,7 +269,7 @@ is a page of its own, `https://ol-hub.<domain>/<app>`. Each app also has a short
 | Keycloak (administrators) | – | `https://keycloak.<domain>/auth/admin` | |
 
 With `APPS_DOMAIN=localhost`, `<domain>` is `localhost`: the Hub is `https://ol-hub.localhost`, TermIQ is
-`https://ol-hub.localhost/ol-termiq`. The installer adds the apps an app needs by itself. An app appears in the
+`https://ol-hub.localhost/ol-termiq`. With DataIQ batch the installer also adds DataIQ. An app appears in the
 Hub only once it is running and answering.
 
 ## Everyday use

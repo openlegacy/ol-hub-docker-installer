@@ -4,11 +4,11 @@
 #
 #      [x] = will be installed
 #    > [x] OL Integration
-#      [ ] TermIQ           needs OL Integration
+#      [ ] DataIQ batch     needs DataIQ
 #      ...
 #      7 apps will be installed
 #
-# Keys: Up/Down move, Space marks or unmarks, A marks all, N marks none, Enter accepts the list.
+# Keys: Up/Down move, Space or X marks or unmarks, A marks all, N marks none, Enter accepts the list.
 # A terminal that cannot move the cursor (TERM=dumb) gets the same list with numbers to type instead.
 # Drawing and key handling start no other processes (slow on Windows): a key press redraws at once.
 
@@ -130,8 +130,9 @@ pick_by_number() {
     pick_count_line
     printf '     %s\n' "$PICK_COUNT"
     ask_read ans "     Type a number to mark or unmark that app, or press Enter when the list is right: " || return 0
-    ans=$(first_number "$ans")
     [ -n "$ans" ] || return 0
+    ans=$(first_number "$ans")
+    [ -n "$ans" ] || { echo "     Please type the number in front of the app."; continue; }
     if [ "$ans" -lt 1 ] || [ "$ans" -gt ${#PICK_APP[@]} ]; then echo "     There is no number $ans."; continue; fi
     i=$((ans - 1))
     if in_list "${PICK_APP[$i]}" $PICKED; then pick_set "${PICK_APP[$i]}" off; else pick_set "${PICK_APP[$i]}" on; fi
@@ -167,7 +168,7 @@ pick_apps() {
   esac
   done_text="done"
   [ "$PICK_VERB" != removed ] || done_text="remove the marked apps"
-  printf '     %s %s move    Space mark / unmark    A all    N none    Enter %s\n\n' "$up" "$down" "$done_text"
+  printf '     %s %s move    Space or X mark / unmark    A all    N none    Enter %s\n\n' "$up" "$down" "$done_text"
   [ ! -t 1 ] || printf '\033[?1004l'   # no focus reports from the terminal while keys are read
   flush_input
   pick_draw first

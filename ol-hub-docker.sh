@@ -193,6 +193,7 @@ show_plan() {
   [ -z "$EDGE_LICENSE_FILE" ] || read_edge_license
   echo
   app_checklist "$SELECTED_APPS"
+  in_list ol-integration $INSTALLED_APPS || ! in_list ol-integration $SELECTED_APPS || dataiq_connections_note ol-integration
 }
 
 # Files the compose project needs (.env, generated/) from the settings
@@ -206,6 +207,7 @@ prepare() {
   if [ "$CMD" = install ]; then keycloak_origin start; else keycloak_origin; keep_keycloak_image; fi
   write_env
   write_licence_env
+  write_links_env "$SELECTED_APPS"
   [ -f "$HUB_APPS_FILE" ] || write_hub_switches ""
 }
 
@@ -418,6 +420,7 @@ open_url() {
 require_installed() {
   [ -n "$(cid ol-hub)" ] && [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
   ensure_licence_env
+  ensure_links_env
 }
 
 # add / remove re-render the Hub but not OL-Integration, so they keep the licence mode the install runs
@@ -438,6 +441,26 @@ coreiq_follow_integration() {
   wait_answer ol-coreiq || warn "CoreIQ does not answer after its restart (./ol-hub-docker.sh logs ol-coreiq)"
 }
 
+# DataIQ reads its connections from OL-Integration when that is installed, and from its own store when it is not
+dataiq_connections_note() {   # dataiq_connections_note <apps that are added or removed>
+  in_list ol-integration "$@" && in_list ol-dataiq $SELECTED_APPS && in_list ol-dataiq $INSTALLED_APPS || return 0
+  if in_list ol-integration $SELECTED_APPS; then
+    warn "DataIQ will show the connections of OL Integration. Connections made in DataIQ before are kept, but not shown: create the ones you still need again"
+  else warn "DataIQ will keep its connections itself. The connections of OL Integration are not shown in it any more"; fi
+}
+
+# TermIQ and DataIQ get the address of OL-Integration, and DataIQ that of its batch part, only while those are
+# installed: adding or removing one restarts the installed apps that use it with the new settings.
+apps_follow() {   # apps_follow <apps that are added or removed>
+  local a users=""
+  if in_list ol-integration "$@"; then users="ol-termiq ol-dataiq"; elif in_list ol-dataiq-batch "$@"; then users=ol-dataiq; fi
+  for a in $users; do
+    in_list "$a" $SELECTED_APPS && in_list "$a" $INSTALLED_APPS || continue
+    compose_up --no-deps "$a"
+    wait_answer "$a" || warn "$(app_name "$a") does not answer after its restart (./ol-hub-docker.sh logs $a)"
+  done
+}
+
 do_add() {
   [ -n "$CMD_ARGS" ] || die "usage: ./ol-hub-docker.sh add <app> [<app>...]   (available: $APP_ORDER)"
   preflight
@@ -453,6 +476,7 @@ do_add() {
   section "Add"
   info "New:        $(app_names "$new")"
   info "Installed:  $(app_names "$INSTALLED_APPS")"
+  dataiq_connections_note $new
   check_memory "$SELECTED_APPS"
   check_network
   confirm "Add these apps?" || stop_here
@@ -466,6 +490,7 @@ do_add() {
   pull_images $svc
   section "Apps"
   start_apps "$new"
+  apps_follow $new
   section "Switching the apps on in the Hub"
   hub_switch "$SELECTED_APPS"
   if in_list ol-integration $new; then coreiq_follow_integration; fi   # after the switch: the Hub answers it only now
@@ -499,6 +524,8 @@ do_remove() {
     in_list "$a" $INSTALLED_APPS || die "'$a' is not installed (installed: ${INSTALLED_APPS:-<none>})"
     gone="$gone $a"
   done
+  # DataIQ takes its batch part along: that is of no use without it
+  if in_list ol-dataiq $gone && in_list ol-dataiq-batch $INSTALLED_APPS && ! in_list ol-dataiq-batch $gone; then gone="$gone ol-dataiq-batch"; fi
   for a in $INSTALLED_APPS; do in_list "$a" $gone || keep="$keep $a"; done
   for a in $keep; do
     for d in $(app_deps "$a"); do
@@ -510,10 +537,12 @@ do_remove() {
   info "Removing:   $gone"
   info "Keeping:    ${keep:-<none>}"
   [ "$PURGE" = true ] && warn "--purge: the data of $gone is deleted for good"
-  confirm "Remove these apps?" || stop_here
   SELECTED_APPS=$keep
+  dataiq_connections_note $gone
+  confirm "Remove these apps?" || stop_here
   prepare
   if in_list ol-integration $gone; then coreiq_follow_integration; fi   # before the Hub stops answering it
+  apps_follow $gone
   section "Switching the apps off in the Hub"
   hub_switch "$keep"
   section "Removing"
@@ -535,6 +564,7 @@ load_installed() {   # settings of an existing install, without questions
   finalize_config
   [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
   ensure_licence_env
+  ensure_links_env
   load_env
   case $CMD in credentials|check-keycloak|sync-keycloak|keycloak-realm) keycloak_origin ;; esac
 }
@@ -662,6 +692,7 @@ do_restart() {
 do_logs() {
   [ -f "$ENV_FILE" ] || die "OpenLegacy Hub is not installed here yet - run ./ol-hub-docker.sh first"
   ensure_licence_env
+  ensure_links_env
   info "Ctrl+C stops following the logs (the services keep running)"
   dc logs -f --tail 200 $CMD_ARGS
 }

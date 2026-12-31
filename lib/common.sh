@@ -183,7 +183,7 @@ PROJECT=ol-hub            # compose project name (docker-compose.yml "name:")
 NETWORK=ol-hub-net        # compose network name
 
 # Install order. The apps start one after the other in this order (each must answer before the next one
-# starts), OL Integration first because several apps call it. DataIQ and its batch worker start together.
+# starts), OL Integration first because other apps use it when it is there. DataIQ and its batch worker start together.
 APP_ORDER="ol-integration ol-termiq ol-dataiq ol-dataiq-batch ol-next ol-spec ol-code ol-terminal ol-coreiq ol-atomiq"
 START_TOGETHER="ol-dataiq ol-dataiq-batch"
 # Apps the Hub switches on in its shell / gateway (config/hub/apps/<app>.env). Inside the Hub each one is a
@@ -233,12 +233,13 @@ app_checklist() {   # app_checklist "<chosen apps>"
   done
 }
 
-# The apps an app needs: DEPS (deps_of, no subshell) or printed (app_deps)
+# The apps an app needs: DEPS (deps_of, no subshell) or printed (app_deps). Every app works alone in the Hub, except
+# the batch part of DataIQ. What TermIQ and DataIQ use of another app is switched on only while that app is
+# installed (write_links_env)
 deps_of() {
   case $1 in
-    ol-termiq) DEPS="ol-integration" ;;
-    ol-dataiq)          DEPS="ol-integration ol-dataiq-batch" ;;
-    *)                  DEPS="" ;;
+    ol-dataiq-batch) DEPS="ol-dataiq" ;;
+    *)               DEPS="" ;;
   esac
 }
 app_deps() { deps_of "$1"; [ -z "$DEPS" ] || echo "$DEPS"; }

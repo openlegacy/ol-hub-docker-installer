@@ -219,7 +219,7 @@ services:
   ol-integration:
     <<: *common
     image: ${IMAGE_OL_INTEGRATION}
-    profiles: [ol-integration, ol-termiq, ol-dataiq]
+    profiles: [ol-integration]
     depends_on: *after-hub
     # EDGE_LICENSE_ONLY's half for OL-Integration (empty when off)
     env_file:
@@ -266,7 +266,7 @@ services:
   ol-dataiq-batch:
     <<: *common
     image: ${IMAGE_OL_DATAIQ_BATCH}
-    profiles: [ol-dataiq-batch, ol-dataiq]
+    profiles: [ol-dataiq-batch]
     depends_on: *after-hub
     environment:
       SERVER_PORT: "8089"
@@ -288,9 +288,10 @@ services:
     <<: *common
     image: ${IMAGE_OL_TERMIQ}
     profiles: [ol-termiq]
-    depends_on:
-      <<: *after-hub
-      ol-integration: {condition: service_started}
+    depends_on: *after-hub
+    # OL-Integration, not the Hub (the Hub JVM answers /backend with 501). Empty while it is not installed
+    env_file:
+      - ./generated/ol-termiq-links.env
     environment:
       <<: *db-env
       WORKING_MODE: HUB_INTEGRATION
@@ -303,15 +304,12 @@ services:
       AUTH_DOMAIN: ${PUBLIC_KEYCLOAK_URL}
       OL_MCP_OAUTH_BASE_URL: ${PUBLIC_HUB_URL}/termiq-backend      # MCP through the Hub gateway
       BACKOFFICE_SERVICE_URL: http://ol-hub:8080/backoffice
-      # OL-Integration, not the Hub (the Hub JVM answers /backend with 501)
-      BACKEND_SERVICE_URL: http://ol-integration:8080/backend
-      OL_INTEGRATION_BASE_URL: http://ol-integration:8080/backend
       OL_AUTH_SERVICE_INTERNAL_URL: http://ol-hub
       OL_AUTH_SERVICE_INTERNAL_PORT: "9095"
       OL_AI_ENABLED_KEY: "false"
     mem_limit: 2g
 
-  # OL-DataIQ. Hub remote /remotes/dataiq. Needs ol-integration and ol-dataiq-batch.
+  # OL-DataIQ. Hub remote /remotes/dataiq. Works alone; uses ol-integration and ol-dataiq-batch when installed.
   # Its tenant schemas: OL_DB_SCHEMA=dataiq + dataiq_<tenant>. The volume holds the local encryption key and
   # the operator's JDBC drivers (.dataiq/jars).
   ol-dataiq-volumes:
@@ -326,9 +324,10 @@ services:
     profiles: [ol-dataiq]
     depends_on:
       <<: *after-hub
-      ol-integration: {condition: service_started}
-      ol-dataiq-batch: {condition: service_started}
       ol-dataiq-volumes: {condition: service_completed_successfully}
+    # the addresses of OL-Integration and the batch worker, each only while it is installed
+    env_file:
+      - ./generated/ol-dataiq-links.env
     environment:
       <<: *db-env
       WORKING_MODE: HUB_INTEGRATION
@@ -343,9 +342,6 @@ services:
       AUTH_DOMAIN: ${PUBLIC_KEYCLOAK_URL}
       OL_MCP_OAUTH_BASE_URL: ${PUBLIC_HUB_URL}/dataiq-backend       # MCP through the Hub gateway
       BACKOFFICE_SERVICE_URL: http://ol-hub:8080/backoffice
-      BACKEND_SERVICE_URL: http://ol-integration:8080/backend
-      # the batch worker's own address, so DataIQ's "View job" link opens from a browser
-      BATCH_SERVICE_URL: ${PUBLIC_OL_DATAIQ_BATCH_URL}
       BATCH_SERVICE_API_KEY: ${DATAIQ_BATCH_API_KEY}
       OL_HUB_DB_ENCRYPTION_SECRET: ${DATAIQ_DB_ENCRYPTION_SECRET}
     volumes:
